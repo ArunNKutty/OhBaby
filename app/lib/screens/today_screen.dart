@@ -9,13 +9,15 @@ import '../models/live_timer.dart';
 import '../models/trends.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../theme.dart';
+import '../widgets/appointments.dart';
 import '../widgets/common.dart';
 import '../widgets/timeline.dart';
 
 class TodayScreen extends StatefulWidget {
-  const TodayScreen({super.key, required this.store, required this.day});
+  const TodayScreen({super.key, required this.store, required this.day, required this.onOpenCalendar});
 
   final FeedingStore store;
+  final VoidCallback onOpenCalendar;
 
   /// The day shown. Trends sets it when a day is tapped.
   final ValueNotifier<DateTime> day;
@@ -173,6 +175,7 @@ class _TodayScreenState extends State<TodayScreen> {
         final now = store.now();
         final day = widget.day.value;
         final isToday = isSameDay(day, now);
+        final appointment = store.bannerAppointment;
         final entries = entriesOnDay(store.entries, day).where((e) => !_pendingDelete.contains(e.id)).toList().reversed.toList();
         return ListView(
           padding: const EdgeInsets.only(bottom: 120),
@@ -188,6 +191,16 @@ class _TodayScreenState extends State<TodayScreen> {
                 ],
               ),
             ),
+            if (appointment != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: AppointmentBanner(
+                  appointment: appointment,
+                  now: now,
+                  onTap: widget.onOpenCalendar,
+                  onDismiss: () => store.dismissAppointment(appointment.id),
+                ),
+              ),
             const Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 10), child: SectionLabel('Quick add')),
             SizedBox(
               height: 64,

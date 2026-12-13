@@ -193,6 +193,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		file    string
 	}{
 		{1, "migrations/001_init.sql"},
+		{2, "migrations/002_appointments.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {
@@ -759,6 +760,9 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE baby_id = ?`, b.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM appointments WHERE baby_id = ?`, b.ID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM memberships WHERE baby_id = ?`, b.ID); err != nil {

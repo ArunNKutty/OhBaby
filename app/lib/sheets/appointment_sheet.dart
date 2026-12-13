@@ -218,7 +218,8 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
 /// counts visible letters, and one of those can be several code points.
 TextInputFormatter _limit(int max) => TextInputFormatter.withFunction((old, value) {
       if (value.text.runes.length <= max) return value;
-      if (old.text.runes.length == max) return old; // Already full.
+      // Typing in a full field changes nothing; replacing a selection does.
+      if (old.selection.isCollapsed && old.text.runes.length == max) return old;
       final text = String.fromCharCodes(value.text.runes.take(max));
       return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
     });

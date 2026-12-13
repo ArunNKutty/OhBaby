@@ -211,13 +211,13 @@ class FeedingStore extends ChangeNotifier {
   /// Returns once the appointment is stored here; the backup follows by itself.
   /// Throws when this device cannot store it.
   Future<void> saveAppointment(Appointment appointment) async {
-    await _putAppointment(appointment, op: saveAppointmentOp);
+    await _storeAppointment(appointment.id, appointment, op: saveAppointmentOp);
     notifyListeners();
     unawaited(_afterChange());
   }
 
   Future<void> deleteAppointment(String id) async {
-    await _dropAppointment(id, op: '$deleteAppointmentOp${changeTime(id).toUtc().toIso8601String()}');
+    await _storeAppointment(id, null, op: '$deleteAppointmentOp${changeTime(id).toUtc().toIso8601String()}');
     notifyListeners();
     unawaited(_afterChange());
   }
@@ -226,7 +226,7 @@ class FeedingStore extends ChangeNotifier {
   /// even when the phone that wrote it runs ahead, or the server would ignore
   /// the change.
   DateTime changeTime(String id) {
-    final stored = _appointments.where((a) => a.id == id).firstOrNull?.updatedAt;
+    final stored = _appointment(id)?.updatedAt;
     return stored != null && stored.isAfter(now()) ? stored : now();
   }
 
@@ -244,30 +244,37 @@ class FeedingStore extends ChangeNotifier {
       if (_babyId != baby) return;
       final id = row['id'] as String;
       if (_outbox.containsKey(id)) continue;
-      if (row['deleted'] == true) {
-        await _dropAppointment(id);
-      } else {
-        await _putAppointment(Appointment.fromJson(row));
-      }
+      await _storeAppointment(id, row['deleted'] == true ? null : Appointment.fromJson(row));
     }
     if (_babyId != baby) return;
     if (syncToken != null) await _putMeta('appointments_sync_token', syncToken);
     notifyListeners();
   }
 
-  Future<void> _putAppointment(Appointment appointment, {String? op}) async {
-    await _repo.upsertAppointment(appointment, op: op);
-    if (op != null) _outbox[appointment.id] = op;
-    _appointments
-      ..removeWhere((a) => a.id == appointment.id)
-      ..add(appointment)
-      ..sort((a, b) => a.start.compareTo(b.start));
-  }
+  Appointment? _appointment(String id) => _appointments.where((a) => a.id == id).firstOrNull;
 
-  Future<void> _dropAppointment(String id, {String? op}) async {
-    await _repo.deleteAppointment(id, op: op);
-    if (op != null) _outbox[id] = op;
-    _appointments.removeWhere((a) => a.id == id);
+  /// Stores [next] under [id], or removes it when null. Memory changes first, so
+  /// a sync that runs meanwhile sees the change, and goes back if the write fails.
+  Future<void> _storeAppointment(String id, Appointment? next, {String? op}) async {
+    void remember(Appointment? appointment, String? op) {
+      _appointments.removeWhere((a) => a.id == id);
+      if (appointment != null) {
+        _appointments
+          ..add(appointment)
+          ..sort((a, b) => a.start.compareTo(b.start));
+      }
+      op == null ? _outbox.remove(id) : _outbox[id] = op;
+    }
+
+    final before = _appointment(id);
+    final opBefore = _outbox[id];
+    remember(next, op ?? opBefore);
+    try {
+      await (next == null ? _repo.deleteAppointment(id, op: op) : _repo.upsertAppointment(next, op: op));
+    } catch (_) {
+      remember(before, opBefore);
+      rethrow;
+    }
   }
 
   Future<void> setBabyName(String name) async {

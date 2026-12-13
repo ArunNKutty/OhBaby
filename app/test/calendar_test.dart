@@ -291,6 +291,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("Couldn't save on this device. Try again."), findsOneWidget);
       expect(store.appointments, isEmpty);
+      expect(store.outbox, isEmpty);
       repo.broken = false;
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -435,6 +436,24 @@ void main() {
     expect(store.appointments.single.place.runes.length, 120);
   });
 
+  test('a save while the server answers are stored is kept', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final store = FeedingStore(repository: DriftFeedingRepository(db))..now = () => testNow;
+    await store.load();
+    final old = visit('a', testNow, title: 'Old');
+    await store.applyAppointments([{...old.toJson(), 'deleted': false}]);
+    // The edit is still being written when the list arrives.
+    final saving = store.saveAppointment(visit('a', testNow, title: 'New'));
+    await store.applyAppointments([{...old.toJson(), 'deleted': false}]);
+    await saving;
+    final disk = await DriftFeedingRepository(db).load();
+    for (final (appointments, outbox) in [(store.appointments, store.outbox), (disk.appointments, disk.outbox)]) {
+      expect(appointments.single.title, 'New');
+      expect(outbox, {'a': saveAppointmentOp});
+    }
+  });
+
   testWidgets('typing in a full field changes nothing', (tester) async {
     final store = await newStore();
     await openCalendar(tester, store);
@@ -443,7 +462,13 @@ void main() {
     await tester.enterText(field('Where'), 'a' * 119 + 'z');
     tester.testTextInput.updateEditingValue(TextEditingValue(text: 'ab${'a' * 118}z', selection: const TextSelection.collapsed(offset: 2)));
     await tester.pump();
-    expect(tester.widget<TextField>(field('Where')).controller!.text, 'a' * 119 + 'z');
+    final text = tester.widget<TextField>(field('Where')).controller!;
+    expect(text.text, 'a' * 119 + 'z');
+    // Pasting over the whole text replaces it, cut at the limit.
+    text.selection = const TextSelection(baseOffset: 0, extentOffset: 120);
+    await tester.pump();
+    await tester.enterText(field('Where'), 'b' * 130);
+    expect(text.text, 'b' * 120);
   });
 
   group('on-device database', () {

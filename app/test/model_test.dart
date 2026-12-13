@@ -222,6 +222,15 @@ void main() {
       expect(order, [QuickAction.wet, QuickAction.bottle, QuickAction.dirty, QuickAction.breast, QuickAction.pump]);
     });
 
+    test('breastfeeds and pump sessions count', () {
+      final order = quickAddOrder([
+        entry(EntryType.pump, ago(1)),
+        entry(EntryType.pump, ago(2)),
+        entry(EntryType.breast, ago(1)),
+      ], testNow);
+      expect(order.take(2), [QuickAction.pump, QuickAction.breast]);
+    });
+
     test('counts the 14 days before today only', () {
       final midnight = DateTime(testNow.year, testNow.month, testNow.day);
       final first = DateTime(testNow.year, testNow.month, testNow.day - 14);

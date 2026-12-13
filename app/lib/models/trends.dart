@@ -48,8 +48,8 @@ enum QuickAction {
         QuickAction.breast => e.type == EntryType.breast,
         QuickAction.pump => e.type == EntryType.pump,
         QuickAction.bottle => e.isBottle,
-        QuickAction.wet => e.diaper == DiaperKind.wet || e.diaper == DiaperKind.both,
-        QuickAction.dirty => e.diaper == DiaperKind.dirty || e.diaper == DiaperKind.both,
+        QuickAction.wet => e.wet,
+        QuickAction.dirty => e.dirty,
       };
 }
 

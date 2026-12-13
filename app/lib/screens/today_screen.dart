@@ -32,7 +32,12 @@ class _TodayScreenState extends State<TodayScreen> {
   final Set<String> _pendingDelete = {};
 
   /// Repaints each second while a timer runs, so its quick-add chip counts.
+  /// Also repaints when the date changes, so Quick add does not reorder under
+  /// the first tap of the new day.
   Timer? _tick;
+
+  /// The date on screen was last drawn for.
+  late DateTime _painted;
 
   FeedingStore get store => widget.store;
 
@@ -40,7 +45,7 @@ class _TodayScreenState extends State<TodayScreen> {
   void initState() {
     super.initState();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && store.liveTimer?.isRunning == true) setState(() {});
+      if (mounted && (store.liveTimer?.isRunning == true || !isSameDay(store.now(), _painted))) setState(() {});
     });
   }
 
@@ -184,7 +189,7 @@ class _TodayScreenState extends State<TodayScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([store, widget.day]),
       builder: (context, _) {
-        final now = store.now();
+        final now = _painted = store.now();
         final day = widget.day.value;
         final isToday = isSameDay(day, now);
         final appointment = store.bannerAppointment;
@@ -219,6 +224,9 @@ class _TodayScreenState extends State<TodayScreen> {
               child: Semantics(
                 container: true,
                 child: ListView(
+                  // Back to the start when a timer begins or ends, so the
+                  // button that moved to the front is in view.
+                  key: ValueKey(store.liveTimer?.type),
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   children: [

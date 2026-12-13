@@ -45,9 +45,8 @@ class AppointmentBanner extends StatelessWidget {
                       style: TextStyle(color: c.muted),
                     ),
                   ]),
+                  // Not cut: a long title would push the date out.
                   style: const TextStyle(fontSize: 14),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               IconButton(tooltip: 'Dismiss', onPressed: onDismiss, icon: Icon(Icons.close, size: 20, color: c.muted)),

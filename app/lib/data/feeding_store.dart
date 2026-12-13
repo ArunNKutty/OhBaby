@@ -217,13 +217,17 @@ class FeedingStore extends ChangeNotifier {
   }
 
   Future<void> deleteAppointment(String id) async {
-    // Never older than the version being deleted, even when another phone's
-    // clock runs ahead, or the server would keep it.
-    final changed = _appointments.where((a) => a.id == id).firstOrNull?.updatedAt;
-    final at = changed != null && changed.isAfter(now()) ? changed : now();
-    await _dropAppointment(id, op: '$deleteAppointmentOp${at.toUtc().toIso8601String()}');
+    await _dropAppointment(id, op: '$deleteAppointmentOp${changeTime(id).toUtc().toIso8601String()}');
     notifyListeners();
     unawaited(_afterChange());
+  }
+
+  /// The time to give a change made now. Never older than the stored version,
+  /// even when the phone that wrote it runs ahead, or the server would ignore
+  /// the change.
+  DateTime changeTime(String id) {
+    final stored = _appointments.where((a) => a.id == id).firstOrNull?.updatedAt;
+    return stored != null && stored.isAfter(now()) ? stored : now();
   }
 
   /// Hides the Today banner for this appointment, on this device only.
@@ -233,9 +237,11 @@ class FeedingStore extends ChangeNotifier {
   }
 
   /// Takes the server's versions, except where a change here is still waiting
-  /// to be sent.
-  Future<void> applyAppointments(Iterable<Map<String, dynamic>> rows) async {
+  /// to be sent. Stops when the user logs out halfway.
+  Future<void> applyAppointments(Iterable<Map<String, dynamic>> rows, {String? syncToken}) async {
+    final baby = _babyId;
     for (final row in rows) {
+      if (_babyId != baby) return;
       final id = row['id'] as String;
       if (_outbox.containsKey(id)) continue;
       if (row['deleted'] == true) {
@@ -244,10 +250,10 @@ class FeedingStore extends ChangeNotifier {
         await _putAppointment(Appointment.fromJson(row));
       }
     }
+    if (_babyId != baby) return;
+    if (syncToken != null) await _putMeta('appointments_sync_token', syncToken);
     notifyListeners();
   }
-
-  Future<void> setAppointmentsSyncToken(String token) => _putMeta('appointments_sync_token', token);
 
   Future<void> _putAppointment(Appointment appointment, {String? op}) async {
     await _repo.upsertAppointment(appointment, op: op);
@@ -417,16 +423,17 @@ class FeedingStore extends ChangeNotifier {
   /// Clears everything on this device except the anonymous id and the
   /// appearance choice, which belong to the phone rather than the account.
   Future<void> signOutLocal() async {
+    final anon = _meta['anon_id'];
+    final appearance = _meta['appearance'];
+    // First, so a running sync stops storing what belongs to the old account.
+    _babyId = const Uuid().v4();
+    _meta.clear();
+    await _repo.wipe();
     _entries.clear();
     _appointments.clear();
     _outbox.clear();
     _events.clear();
-    final anon = _meta['anon_id'];
-    final appearance = _meta['appearance'];
-    await _repo.wipe();
-    _meta.clear();
     _babyName = 'My baby';
-    _babyId = const Uuid().v4();
     _babyPhoto = null;
     await _repo.setMeta('baby_id', _babyId);
     await _repo.setMeta('baby_name', _babyName);

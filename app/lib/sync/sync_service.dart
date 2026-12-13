@@ -233,8 +233,10 @@ class SyncService {
       query: {'since': store.appointmentsSyncToken},
     );
     final json = jsonDecode(res.body) as Map<String, dynamic>;
-    await store.applyAppointments((json['appointments'] as List<dynamic>).cast<Map<String, dynamic>>());
-    await store.setAppointmentsSyncToken('${json['sync_token']}');
+    await store.applyAppointments(
+      (json['appointments'] as List<dynamic>).cast<Map<String, dynamic>>(),
+      syncToken: '${json['sync_token']}',
+    );
   }
 
   Future<void> _flushEvents(ApiClient api) async {

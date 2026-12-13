@@ -97,7 +97,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
         place: place.text.trim(),
         notes: notes.text.trim(),
         visitNotes: visitNotes.text.trim(),
-        updatedAt: widget.store.now(),
+        updatedAt: widget.store.changeTime(id),
       )));
 
   Future<void> _delete() async {
@@ -216,8 +216,9 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
 
 /// The server's limits, counted the way it does: in code points. `maxLength`
 /// counts visible letters, and one of those can be several code points.
-TextInputFormatter _limit(int max) => TextInputFormatter.withFunction((_, value) {
+TextInputFormatter _limit(int max) => TextInputFormatter.withFunction((old, value) {
       if (value.text.runes.length <= max) return value;
+      if (old.text.runes.length == max) return old; // Already full.
       final text = String.fromCharCodes(value.text.runes.take(max));
       return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
     });

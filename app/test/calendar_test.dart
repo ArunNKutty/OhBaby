@@ -369,12 +369,20 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
-  test('a delete is never older than the version it deletes', () async {
+  testWidgets('a change is never older than the version it changes', (tester) async {
     final store = await newStore();
     final ahead = testNow.add(const Duration(minutes: 5)).toUtc();
     await store.applyAppointments([
       {...visit('a', testNow).toJson(), 'updated_at': ahead.toIso8601String(), 'deleted': false},
     ]);
+    await openCalendar(tester, store);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('21:20'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(store.appointments.single.updatedAt, ahead);
     await store.deleteAppointment('a');
     expect(store.outbox['a'], '$deleteAppointmentOp${ahead.toIso8601String()}');
   });
@@ -393,6 +401,28 @@ void main() {
     expect(store.appointmentsSyncToken, '0');
   });
 
+  test('logging out while the answer is being stored leaves nothing behind', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final rows = [
+      for (var i = 0; i < 5; i++) {...visit('$i', testNow).toJson(), 'deleted': false},
+    ];
+    // Log out before the first row is stored, and halfway.
+    for (final stored in [0, 2]) {
+      final store = FeedingStore(repository: DriftFeedingRepository(db));
+      await store.load();
+      final applying = store.applyAppointments(rows, syncToken: '9');
+      while (store.appointments.length < stored) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await store.signOutLocal();
+      await applying;
+      expect(store.appointments, isEmpty);
+      expect((await DriftFeedingRepository(db).load()).appointments, isEmpty);
+      expect(store.appointmentsSyncToken, '0');
+    }
+  });
+
   testWidgets('text is limited the way the server counts it', (tester) async {
     final store = await newStore();
     await openCalendar(tester, store);
@@ -403,6 +433,17 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(store.appointments.single.place.runes.length, 120);
+  });
+
+  testWidgets('typing in a full field changes nothing', (tester) async {
+    final store = await newStore();
+    await openCalendar(tester, store);
+    await tester.tap(find.text('Add appointment'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Where'), 'a' * 119 + 'z');
+    tester.testTextInput.updateEditingValue(TextEditingValue(text: 'ab${'a' * 118}z', selection: const TextSelection.collapsed(offset: 2)));
+    await tester.pump();
+    expect(tester.widget<TextField>(field('Where')).controller!.text, 'a' * 119 + 'z');
   });
 
   group('on-device database', () {

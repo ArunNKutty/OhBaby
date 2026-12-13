@@ -92,6 +92,10 @@ void main() {
     await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: testNow));
     await tester.pumpAndSettle();
     expect(left('Paused · 00:00'), lessThan(left('Dirty')));
+
+    await store.setLiveTimer(LiveTimer(type: EntryType.breast, start: testNow));
+    await tester.pumpAndSettle();
+    expect(left('Paused · 00:00'), lessThan(left('Dirty')));
   });
 
   testWidgets('Today: quick add goes back to the start for a timer, and reorders at midnight', (tester) async {

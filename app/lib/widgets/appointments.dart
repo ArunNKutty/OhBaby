@@ -2,30 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/appointment.dart';
+import '../models/entry.dart';
 import '../theme.dart';
+import 'common.dart';
 
 String _joined(Iterable<String> parts) => parts.where((p) => p.isNotEmpty).join(' · ');
 
 /// "Dr Patel · Riverside clinic", or empty.
 String withAndPlace(Appointment a) => _joined([a.withWhom, a.place]);
-
-/// The kind's icon on a soft blue circle.
-class KindIcon extends StatelessWidget {
-  const KindIcon(this.kind, {super.key, required this.size});
-
-  final AppointmentKind kind;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final tint = context.colors.tint(TintKind.pump);
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: tint.bg,
-      child: Icon(kind.icon, size: size * 0.5, color: tint.fg),
-    );
-  }
-}
 
 /// The next appointment in one line on Today, until it is dismissed.
 class AppointmentBanner extends StatelessWidget {
@@ -99,7 +83,7 @@ class AppointmentRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            Opacity(opacity: over ? 0.55 : 1, child: KindIcon(a.kind, size: 36)),
+            Opacity(opacity: over ? 0.55 : 1, child: TypeIcon(EntryType.pump, icon: a.kind.icon, size: 36)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

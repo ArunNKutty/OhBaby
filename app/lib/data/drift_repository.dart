@@ -90,12 +90,17 @@ class DriftFeedingRepository implements FeedingRepository {
   Future<void> deleteEntry(String id) => (db.delete(db.entries)..where((t) => t.id.equals(id))).go();
 
   @override
-  Future<void> upsertAppointment(Appointment appointment) => db
-      .into(db.appointments)
-      .insertOnConflictUpdate(AppointmentsCompanion.insert(id: appointment.id, json: jsonEncode(appointment.toJson())));
+  Future<void> upsertAppointment(Appointment appointment, {String? op}) => db.transaction(() async {
+        final row = AppointmentsCompanion.insert(id: appointment.id, json: jsonEncode(appointment.toJson()));
+        await db.into(db.appointments).insertOnConflictUpdate(row);
+        if (op != null) await setOutbox(appointment.id, op);
+      });
 
   @override
-  Future<void> deleteAppointment(String id) => (db.delete(db.appointments)..where((t) => t.id.equals(id))).go();
+  Future<void> deleteAppointment(String id, {String? op}) => db.transaction(() async {
+        await (db.delete(db.appointments)..where((t) => t.id.equals(id))).go();
+        if (op != null) await setOutbox(id, op);
+      });
 
   @override
   Future<void> setMeta(String key, String value) =>

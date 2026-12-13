@@ -49,9 +49,9 @@ class _BrokenRepository extends MemoryFeedingRepository {
   bool broken = true;
 
   @override
-  Future<void> upsertAppointment(Appointment appointment) async {
+  Future<void> upsertAppointment(Appointment appointment, {String? op}) async {
     if (broken) throw StateError('disk full');
-    await super.upsertAppointment(appointment);
+    await super.upsertAppointment(appointment, op: op);
   }
 }
 
@@ -66,6 +66,9 @@ class _FakeServer {
   /// Answers an upload with this instead of what was sent.
   Map<String, dynamic>? newer;
 
+  /// Runs before the list is answered.
+  Future<void> Function()? duringGet;
+
   ApiClient client(FeedingStore store) => ApiClient(
         base: 'http://api.test',
         httpClient: MockClient((req) async {
@@ -77,6 +80,7 @@ class _FakeServer {
           requests.add('${req.method} ${path.split('/').last}${req.url.hasQuery ? '?${req.url.query}' : ''}');
           switch (req.method) {
             case 'GET':
+              await duringGet?.call();
               return http.Response(jsonEncode({'appointments': rows, 'sync_token': 7}), 200);
             case 'PUT':
               final during = duringPut;
@@ -84,7 +88,8 @@ class _FakeServer {
               await during?.call();
               return http.Response(jsonEncode(newer ?? {...jsonDecode(req.body) as Map<String, dynamic>, 'deleted': false}), 200);
             default:
-              return http.Response('', 204);
+              final left = newer;
+              return left == null ? http.Response('{}', 404) : http.Response(jsonEncode(left), 200);
           }
         }),
       );
@@ -131,6 +136,18 @@ void main() {
       await store.dismissAppointment('later');
       expect(store.bannerAppointment, isNull);
       expect(store.nextAppointment?.id, 'later');
+    });
+
+    test('dismissing one shows the next, and each stays dismissed', () async {
+      final store = await newStore();
+      await store.saveAppointment(visit('a', testNow.add(const Duration(days: 1))));
+      await store.saveAppointment(visit('b', testNow.add(const Duration(days: 2))));
+      await store.dismissAppointment('a');
+      expect(store.bannerAppointment?.id, 'b');
+      await store.dismissAppointment('b');
+      expect(store.bannerAppointment, isNull);
+      await store.load();
+      expect(store.bannerAppointment, isNull);
     });
 
     testWidgets('shows below the name, opens Calendar, and can be dismissed', (tester) async {
@@ -258,7 +275,7 @@ void main() {
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(store.appointments, isEmpty);
-      expect(store.outbox, {'a': deleteAppointmentOp});
+      expect(store.outbox, {'a': '$deleteAppointmentOp${testNow.toUtc().toIso8601String()}'});
       expect(find.text('UPCOMING'), findsNothing);
     });
 
@@ -295,7 +312,8 @@ void main() {
       ];
       await SyncService(store).syncNow();
       expect(store.syncError, isNull);
-      expect(server.requests, ['PUT mine', 'DELETE gone', 'GET appointments?since=0']);
+      expect(server.requests.map(Uri.decodeFull),
+          ['PUT mine', 'DELETE gone?at=${testNow.toUtc().toIso8601String()}', 'GET appointments?since=0']);
       expect(store.outbox, isEmpty);
       expect(store.appointments.map((a) => a.id), ['mine', 'theirs']);
 
@@ -338,6 +356,55 @@ void main() {
     });
   });
 
+  test('a delete that lost to a later change on another phone comes back', () async {
+    final store = await newStore();
+    final server = _FakeServer();
+    store.api = server.client(store);
+    await store.saveAppointment(visit('a', testNow));
+    await SyncService(store).syncNow();
+    await store.deleteAppointment('a');
+    server.newer = {...visit('a', testNow, visitNotes: 'Fine').toJson(), 'deleted': false};
+    await SyncService(store).syncNow();
+    expect(store.appointments.single.visitNotes, 'Fine');
+    expect(store.outbox, isEmpty);
+  });
+
+  test('a delete is never older than the version it deletes', () async {
+    final store = await newStore();
+    final ahead = testNow.add(const Duration(minutes: 5)).toUtc();
+    await store.applyAppointments([
+      {...visit('a', testNow).toJson(), 'updated_at': ahead.toIso8601String(), 'deleted': false},
+    ]);
+    await store.deleteAppointment('a');
+    expect(store.outbox['a'], '$deleteAppointmentOp${ahead.toIso8601String()}');
+  });
+
+  test('an answer that arrives after logging out is dropped', () async {
+    final store = await newStore();
+    final server = _FakeServer()
+      ..rows = [
+        {...visit('a', testNow).toJson(), 'deleted': false},
+      ]
+      ..duringGet = store.signOutLocal;
+    store.api = server.client(store);
+    await SyncService(store).syncNow();
+    expect(server.requests, hasLength(1));
+    expect(store.appointments, isEmpty);
+    expect(store.appointmentsSyncToken, '0');
+  });
+
+  testWidgets('text is limited the way the server counts it', (tester) async {
+    final store = await newStore();
+    await openCalendar(tester, store);
+    await tester.tap(find.text('Add appointment'));
+    await tester.pumpAndSettle();
+    // 100 visible letters, 200 code points.
+    await tester.enterText(field('Where'), 'നി' * 100);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(store.appointments.single.place.runes.length, 120);
+  });
+
   group('on-device database', () {
     test('keeps appointments, and logging out removes them', () async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -346,9 +413,11 @@ void main() {
       final a = visit('a', DateTime(2026, 12, 16, 10, 30), withWhom: 'Dr Patel');
       await repo.upsertAppointment(visit('a', testNow));
       await repo.upsertAppointment(a);
-      await repo.upsertAppointment(visit('b', testNow));
-      await repo.deleteAppointment('b');
+      await repo.upsertAppointment(visit('b', testNow), op: 'save');
+      expect((await repo.load()).outbox, {'b': 'save'});
+      await repo.deleteAppointment('b', op: 'delete');
       expect((await repo.load()).appointments.single.toJson(), a.toJson());
+      expect((await repo.load()).outbox, {'b': 'delete'});
       await repo.wipe();
       expect((await repo.load()).appointments, isEmpty);
     });

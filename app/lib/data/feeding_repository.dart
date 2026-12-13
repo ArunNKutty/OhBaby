@@ -28,8 +28,10 @@ abstract class FeedingRepository {
   Future<RepoSnapshot> load();
   Future<void> upsertEntry(Entry entry);
   Future<void> deleteEntry(String id);
-  Future<void> upsertAppointment(Appointment appointment);
-  Future<void> deleteAppointment(String id);
+
+  /// With [op], also queues it for the server: both are stored, or neither.
+  Future<void> upsertAppointment(Appointment appointment, {String? op});
+  Future<void> deleteAppointment(String id, {String? op});
   Future<void> setMeta(String key, String value);
   Future<void> removeMeta(String key);
   Future<void> setOutbox(String entryId, String op);

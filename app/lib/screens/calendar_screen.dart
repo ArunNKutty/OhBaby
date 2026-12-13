@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../data/feeding_store.dart';
 import '../models/appointment.dart';
+import '../models/entry.dart';
 import '../models/trends.dart';
 import '../sheets/appointment_sheet.dart';
 import '../theme.dart';
@@ -172,7 +173,7 @@ class _NextUp extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              KindIcon(a.kind, size: 48),
+              TypeIcon(EntryType.pump, icon: a.kind.icon, size: 48),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(

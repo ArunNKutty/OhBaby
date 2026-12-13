@@ -59,14 +59,19 @@ func (s *Store) UpsertAppointment(ctx context.Context, userID string, a Appointm
 	return saved, err
 }
 
-func (s *Store) DeleteAppointment(ctx context.Context, userID, babyID, id string, at time.Time) error {
+// DeleteAppointment deletes unless the appointment changed after at, and
+// returns what is stored then.
+func (s *Store) DeleteAppointment(ctx context.Context, userID, babyID, id string, at time.Time) (Appointment, error) {
 	if _, err := s.role(ctx, userID, babyID); err != nil {
-		return err
+		return Appointment{}, err
 	}
-	return s.exec(ctx, `
+	if err := s.exec(ctx, `
 		UPDATE appointments
 		SET deleted_at = ?, updated_at = ?, change_no = nextval('change_seq')
-		WHERE id = ? AND baby_id = ? AND deleted_at IS NULL`, at.UTC(), at.UTC(), id, babyID)
+		WHERE id = ? AND baby_id = ? AND deleted_at IS NULL AND updated_at <= ?`, at.UTC(), at.UTC(), id, babyID, at.UTC()); err != nil {
+		return Appointment{}, err
+	}
+	return s.getAppointment(ctx, babyID, id)
 }
 
 // AppointmentsSince returns the baby's changes after the sync token, deletions included.

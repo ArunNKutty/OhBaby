@@ -63,8 +63,8 @@ func (s *Server) putAppointment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, appointmentJSON(saved))
 }
 
-// deleteAppointment answers 204 also when there is nothing to delete, so a
-// retried delete succeeds.
+// deleteAppointment takes ?at=, the time the user deleted it, so a delete made
+// without signal does not win over a later change.
 func (s *Server) deleteAppointment(w http.ResponseWriter, r *http.Request) {
 	userID, _ := s.userID(r)
 	babyID, id := r.PathValue("id"), r.PathValue("appointmentId")
@@ -72,11 +72,17 @@ func (s *Server) deleteAppointment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_id"})
 		return
 	}
-	if err := s.store.DeleteAppointment(r.Context(), userID, babyID, id, time.Now()); err != nil {
+	at, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_time"})
+		return
+	}
+	left, err := s.store.DeleteAppointment(r.Context(), userID, babyID, id, at)
+	if err != nil {
 		writeStoreError(w, err, "delete_failed")
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, appointmentJSON(left))
 }
 
 func writeStoreError(w http.ResponseWriter, err error, fallback string) {
@@ -101,7 +107,7 @@ type appointmentIn struct {
 	UpdatedAt  string `json:"updated_at"`
 }
 
-// toAppointment checks the same limits as the app's form, counted in characters.
+// toAppointment checks the same limits as the app's form, counted in Unicode code points.
 func (in appointmentIn) toAppointment(babyID, id string) (store.Appointment, error) {
 	if !appointmentKinds[in.Kind] {
 		return store.Appointment{}, errors.New("invalid_kind")

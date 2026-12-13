@@ -43,10 +43,16 @@ class MemoryFeedingRepository implements FeedingRepository {
   Future<void> deleteEntry(String id) async => _entries.removeWhere((e) => e.id == id);
 
   @override
-  Future<void> upsertAppointment(Appointment appointment) async => _appointments[appointment.id] = appointment;
+  Future<void> upsertAppointment(Appointment appointment, {String? op}) async {
+    _appointments[appointment.id] = appointment;
+    if (op != null) outbox[appointment.id] = op;
+  }
 
   @override
-  Future<void> deleteAppointment(String id) async => _appointments.remove(id);
+  Future<void> deleteAppointment(String id, {String? op}) async {
+    _appointments.remove(id);
+    if (op != null) outbox[id] = op;
+  }
 
   @override
   Future<void> setMeta(String key, String value) async => meta[key] = value;

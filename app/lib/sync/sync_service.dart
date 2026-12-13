@@ -75,14 +75,23 @@ class SyncService {
     Object? body,
     Set<int> ok = const {200},
   }) async {
-    Future<http.Response> once(String token) {
+    // Logging out gives the store a new baby. An answer that comes in after that
+    // belongs to the old account and must not be stored.
+    final baby = store.babyId;
+    void checkStillSignedIn() {
+      if (store.babyId != baby) throw ApiException('Signed out during the sync.');
+    }
+
+    Future<http.Response> once(String token) async {
       final req = http.Request(method, api.uri(path, query));
       req.headers['Authorization'] = 'Bearer $token';
       if (body != null) {
         req.headers['Content-Type'] = 'application/json';
         req.body = jsonEncode(body);
       }
-      return api.send(req, ok: ok);
+      final res = await api.send(req, ok: ok);
+      checkStillSignedIn();
+      return res;
     }
 
     try {
@@ -90,6 +99,7 @@ class SyncService {
     } on ApiException catch (e) {
       if (e.status != 401 || store.refreshToken == null) rethrow;
       final session = await api.refresh(store.refreshToken!);
+      checkStillSignedIn();
       await store.updateAccessToken(session.accessToken, session.refreshToken);
       return once(session.accessToken);
     }
@@ -137,7 +147,7 @@ class SyncService {
   Future<void> _push(ApiClient api) async {
     final pending = Map<String, String>.of(store.outbox);
     for (final entry in pending.entries) {
-      if (entry.value == saveAppointmentOp || entry.value == deleteAppointmentOp) continue;
+      if (entry.value == saveAppointmentOp || entry.value.startsWith(deleteAppointmentOp)) continue;
       if (entry.value == 'delete') {
         try {
           await _authed(
@@ -195,9 +205,12 @@ class SyncService {
   Future<void> _pushAppointments(ApiClient api) async {
     for (final MapEntry(key: id, value: op) in store.outbox.entries) {
       final path = '/v1/babies/${store.babyId}/appointments/$id';
-      if (op == deleteAppointmentOp) {
-        await _authed(api, 'DELETE', path, ok: const {204});
+      if (op.startsWith(deleteAppointmentOp)) {
+        final res = await _authed(api, 'DELETE', path,
+            query: {'at': op.substring(deleteAppointmentOp.length)}, ok: const {200, 404});
         await store.ackOutbox(id);
+        // Still there when another phone changed it after this delete.
+        if (res.statusCode == 200) await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>]);
       } else if (op == saveAppointmentOp) {
         Appointment? stored() => store.appointments.where((a) => a.id == id).firstOrNull;
         final sent = stored();

@@ -76,17 +76,25 @@ func TestAppointments(t *testing.T) {
 	}
 	put(stranger, base+"/"+id, appointmentBody("2026-12-14T10:00:00Z", ""), http.StatusNotFound)
 	put(stranger, "/v1/babies/"+other+"/appointments/"+id, appointmentBody("2026-12-14T10:00:00Z", ""), http.StatusConflict)
-	if rr := do(srv, http.MethodDelete, base+"/"+id, stranger, nil); rr.Code != http.StatusNotFound {
+	if rr := do(srv, http.MethodDelete, base+"/"+id+"?at=2026-12-14T10:00:00Z", stranger, nil); rr.Code != http.StatusNotFound {
 		t.Errorf("stranger delete: %d", rr.Code)
 	}
 	if p := list(""); p.Appointments[0]["title"] != "Moved" || p.Appointments[0]["deleted"] != false {
 		t.Errorf("changed by a stranger: %v", p.Appointments[0])
 	}
 
+	// So does a delete made before the last change, or without a time.
+	if rr := do(srv, http.MethodDelete, base+"/"+id+"?at=2026-12-13T10:59:59Z", token, nil); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"deleted":false`) {
+		t.Errorf("older delete: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := do(srv, http.MethodDelete, base+"/"+id, token, nil); rr.Code != http.StatusBadRequest {
+		t.Errorf("delete without a time: %d", rr.Code)
+	}
+
 	// A delete reaches other devices through the sync token, and can be retried.
 	before := list("").SyncToken
 	for i := 0; i < 2; i++ {
-		if rr := do(srv, http.MethodDelete, base+"/"+id, token, nil); rr.Code != http.StatusNoContent {
+		if rr := do(srv, http.MethodDelete, base+"/"+id+"?at=2026-12-13T12:00:00.5Z", token, nil); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"deleted":true`) {
 			t.Fatalf("delete %d: %d %s", i, rr.Code, rr.Body.String())
 		}
 	}
@@ -119,7 +127,7 @@ func TestAppointmentValidation(t *testing.T) {
 			t.Errorf("%s: got %d %s", c.want, rr.Code, rr.Body.String())
 		}
 	}
-	// The limits count characters, not bytes.
+	// The limits count code points, not bytes.
 	if rr := do(srv, http.MethodPut, path, token, appointmentBody(at, `,"title":"`+strings.Repeat("é", 120)+`"`)); rr.Code != http.StatusOK {
 		t.Errorf("120 accented letters: %d %s", rr.Code, rr.Body.String())
 	}

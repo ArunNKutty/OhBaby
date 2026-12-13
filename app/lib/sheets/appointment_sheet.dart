@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoDatePicker, CupertinoTheme, CupertinoThemeData, CupertinoTextThemeData;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../data/feeding_store.dart';
@@ -25,6 +26,9 @@ class AppointmentSheet extends StatefulWidget {
 
 class _AppointmentSheetState extends State<AppointmentSheet> {
   late final existing = widget.existing;
+
+  /// Made once, so saving again after a failure cannot add a second one.
+  late final id = existing?.id ?? widget.store.newId();
   late AppointmentKind kind = existing?.kind ?? AppointmentKind.checkup;
   late DateTime start = existing?.start ?? _defaultStart();
   late final title = TextEditingController(text: existing?.title);
@@ -85,7 +89,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
   }
 
   Future<void> _save() => _finish(() => widget.store.saveAppointment(Appointment(
-        id: existing?.id ?? widget.store.newId(),
+        id: id,
         kind: kind,
         title: title.text.trim().isEmpty ? kind.label : title.text.trim(),
         start: start,
@@ -108,7 +112,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
         ],
       ),
     );
-    if (confirmed == true) await _finish(() => widget.store.deleteAppointment(existing!.id));
+    if (confirmed == true) await _finish(() => widget.store.deleteAppointment(id));
   }
 
   @override
@@ -210,6 +214,14 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
   }
 }
 
+/// The server's limits, counted the way it does: in code points. `maxLength`
+/// counts visible letters, and one of those can be several code points.
+TextInputFormatter _limit(int max) => TextInputFormatter.withFunction((_, value) {
+      if (value.text.runes.length <= max) return value;
+      final text = String.fromCharCodes(value.text.runes.take(max));
+      return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    });
+
 class _Field extends StatelessWidget {
   const _Field({required this.label, required this.hint, required this.controller, this.long = false});
 
@@ -225,13 +237,11 @@ class _Field extends StatelessWidget {
           controller: controller,
           minLines: long ? 3 : 1,
           maxLines: long ? 6 : 1,
-          // The same limits as the server.
-          maxLength: long ? 4000 : 120,
+          inputFormatters: [_limit(long ? 4000 : 120)],
           textCapitalization: TextCapitalization.sentences,
           decoration: InputDecoration(
             labelText: label,
             hintText: hint,
-            counterText: '',
             floatingLabelBehavior: FloatingLabelBehavior.always,
           ),
         ),
@@ -271,12 +281,11 @@ class _VisitNotes extends StatelessWidget {
             autofocus: autofocus,
             minLines: 3,
             maxLines: 10,
-            maxLength: 4000,
+            inputFormatters: [_limit(4000)],
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               hintText: 'e.g. Weight on track. Next vaccines at 12 weeks.',
               border: InputBorder.none,
-              counterText: '',
             ),
           ),
         ],

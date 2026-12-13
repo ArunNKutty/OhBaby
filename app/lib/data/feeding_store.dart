@@ -13,8 +13,9 @@ import 'feeding_repository.dart';
 import 'memory_repository.dart';
 
 /// Outbox operations for appointments. Entries use 'upsert' and 'delete'.
+/// A delete is followed by its time: "appointment_delete:2026-12-13T10:00:00Z".
 const saveAppointmentOp = 'appointment_save';
-const deleteAppointmentOp = 'appointment_delete';
+const deleteAppointmentOp = 'appointment_delete:';
 
 /// In-memory view of the log. Every change goes through the repository.
 class FeedingStore extends ChangeNotifier {
@@ -62,13 +63,17 @@ class FeedingStore extends ChangeNotifier {
   /// The first appointment that is not over yet.
   Appointment? get nextAppointment => _appointments.where((a) => !a.isOver(now())).firstOrNull;
 
-  /// The next appointment for the banner on Today: within a week, and not
-  /// dismissed on this device.
+  /// The appointment for the banner on Today: the first one within a week that
+  /// was not dismissed on this device.
   Appointment? get bannerAppointment {
-    final next = nextAppointment;
-    if (next == null || next.id == _meta['dismissed_appointment']) return null;
-    return next.start.isAfter(now().add(const Duration(days: 7))) ? null : next;
+    final at = now();
+    final limit = at.add(const Duration(days: 7));
+    return _appointments
+        .where((a) => !a.isOver(at) && !a.start.isAfter(limit) && !_dismissedAppointments.contains(a.id))
+        .firstOrNull;
   }
+
+  List<String> get _dismissedAppointments => (_meta['dismissed_appointments'] ?? '').split(',');
 
   DateTime? get birthDate {
     final raw = _meta['baby_birth_date'];
@@ -206,22 +211,24 @@ class FeedingStore extends ChangeNotifier {
   /// Returns once the appointment is stored here; the backup follows by itself.
   /// Throws when this device cannot store it.
   Future<void> saveAppointment(Appointment appointment) async {
-    await _putAppointment(appointment);
-    await _queue(appointment.id, saveAppointmentOp);
+    await _putAppointment(appointment, op: saveAppointmentOp);
     notifyListeners();
     unawaited(_afterChange());
   }
 
   Future<void> deleteAppointment(String id) async {
-    await _dropAppointment(id);
-    await _queue(id, deleteAppointmentOp);
+    // Never older than the version being deleted, even when another phone's
+    // clock runs ahead, or the server would keep it.
+    final changed = _appointments.where((a) => a.id == id).firstOrNull?.updatedAt;
+    final at = changed != null && changed.isAfter(now()) ? changed : now();
+    await _dropAppointment(id, op: '$deleteAppointmentOp${at.toUtc().toIso8601String()}');
     notifyListeners();
     unawaited(_afterChange());
   }
 
   /// Hides the Today banner for this appointment, on this device only.
   Future<void> dismissAppointment(String id) async {
-    await _putMeta('dismissed_appointment', id);
+    await _putMeta('dismissed_appointments', [..._dismissedAppointments, id].join(','));
     notifyListeners();
   }
 
@@ -242,16 +249,18 @@ class FeedingStore extends ChangeNotifier {
 
   Future<void> setAppointmentsSyncToken(String token) => _putMeta('appointments_sync_token', token);
 
-  Future<void> _putAppointment(Appointment appointment) async {
-    await _repo.upsertAppointment(appointment);
+  Future<void> _putAppointment(Appointment appointment, {String? op}) async {
+    await _repo.upsertAppointment(appointment, op: op);
+    if (op != null) _outbox[appointment.id] = op;
     _appointments
       ..removeWhere((a) => a.id == appointment.id)
       ..add(appointment)
       ..sort((a, b) => a.start.compareTo(b.start));
   }
 
-  Future<void> _dropAppointment(String id) async {
-    await _repo.deleteAppointment(id);
+  Future<void> _dropAppointment(String id, {String? op}) async {
+    await _repo.deleteAppointment(id, op: op);
+    if (op != null) _outbox[id] = op;
     _appointments.removeWhere((a) => a.id == id);
   }
 

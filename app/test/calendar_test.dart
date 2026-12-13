@@ -454,7 +454,7 @@ void main() {
     }
   });
 
-  testWidgets('typing in a full field changes nothing', (tester) async {
+  testWidgets('text that does not fit is cut where it was added', (tester) async {
     final store = await newStore();
     await openCalendar(tester, store);
     await tester.tap(find.text('Add appointment'));
@@ -469,6 +469,13 @@ void main() {
     await tester.pump();
     await tester.enterText(field('Where'), 'b' * 130);
     expect(text.text, 'b' * 120);
+    // Text added in front is cut, not the end of what was there.
+    final there = '${'c' * 106}Room 12';
+    await tester.enterText(field('Where'), there);
+    tester.testTextInput.updateEditingValue(TextEditingValue(text: '2nd floor, $there', selection: const TextSelection.collapsed(offset: 11)));
+    await tester.pump();
+    expect(text.text, '2nd flo$there');
+    expect(text.selection, const TextSelection.collapsed(offset: 7));
   });
 
   group('on-device database', () {

@@ -216,12 +216,18 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
 
 /// The server's limits, counted the way it does: in code points. `maxLength`
 /// counts visible letters, and one of those can be several code points.
-TextInputFormatter _limit(int max) => TextInputFormatter.withFunction((old, value) {
+///
+/// Text that does not fit is cut where it was added, so what stands after the
+/// cursor stays.
+TextInputFormatter _limit(int max) => TextInputFormatter.withFunction((_, value) {
       if (value.text.runes.length <= max) return value;
-      // Typing in a full field changes nothing; replacing a selection does.
-      if (old.selection.isCollapsed && old.text.runes.length == max) return old;
-      final text = String.fromCharCodes(value.text.runes.take(max));
-      return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+      final cursor = value.selection.isValid ? value.selection.end : value.text.length;
+      final after = value.text.substring(cursor).runes.take(max);
+      final before = String.fromCharCodes(value.text.substring(0, cursor).runes.take(max - after.length));
+      return TextEditingValue(
+        text: before + String.fromCharCodes(after),
+        selection: TextSelection.collapsed(offset: before.length),
+      );
     });
 
 class _Field extends StatelessWidget {

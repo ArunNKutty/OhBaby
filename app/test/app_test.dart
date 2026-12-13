@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
+import 'package:baby_feed_tracker/models/live_timer.dart';
 import 'package:baby_feed_tracker/screens/login_screen.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
@@ -79,6 +80,41 @@ void main() {
     await tester.tap(find.text('Bottle 150 ml'));
     await tester.pumpAndSettle();
     expect(store.entries.where((e) => e.amountMl == 150), hasLength(2));
+  });
+
+  testWidgets('Today: quick add puts the most used first, and a running timer before it', (tester) async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.diaper, testNow.subtract(const Duration(days: 1)), diaper: DiaperKind.dirty));
+    await pumpApp(tester, store);
+    double left(String text) => tester.getTopLeft(find.text(text)).dx;
+    expect(left('Dirty'), lessThan(left('Next: left side')));
+
+    await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: testNow));
+    await tester.pumpAndSettle();
+    expect(left('Paused · 00:00'), lessThan(left('Dirty')));
+
+    await store.setLiveTimer(LiveTimer(type: EntryType.breast, start: testNow));
+    await tester.pumpAndSettle();
+    expect(left('Paused · 00:00'), lessThan(left('Dirty')));
+  });
+
+  testWidgets('Today: quick add goes back to the start for a timer, and reorders at midnight', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await store.upsert(entry(EntryType.diaper, testNow, diaper: DiaperKind.dirty));
+    await pumpApp(tester, store);
+    double left(String text) => tester.getTopLeft(find.text(text).first).dx;
+    expect(left('Next: left side'), lessThan(left('Pump')), reason: "today's entries do not count yet");
+
+    clock.advance(const Duration(hours: 3));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(left('Dirty'), lessThan(left('Next: left side')));
+
+    await showQuickAdd(tester, 'Wet');
+    await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: clock.now));
+    await tester.pumpAndSettle();
+    expect(left('Paused · 00:00'), inInclusiveRange(0, 390));
   });
 
   testWidgets('Today: swipe to delete waits for Undo', (tester) async {

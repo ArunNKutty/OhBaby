@@ -204,6 +204,42 @@ void main() {
     });
   });
 
+  group('quick add order', () {
+    DateTime ago(int days) => testNow.subtract(Duration(days: days));
+    Entry wet(DateTime at) => entry(EntryType.diaper, at, diaper: DiaperKind.wet);
+    const usual = QuickAction.values;
+
+    test('usual order without history, then most used first, ties as usual', () {
+      expect(quickAddOrder([], testNow), usual);
+      final order = quickAddOrder([
+        wet(ago(1)),
+        wet(ago(2)),
+        entry(EntryType.diaper, ago(3), diaper: DiaperKind.both),
+        entry(EntryType.diaper, ago(4), diaper: DiaperKind.dry),
+        entry(EntryType.breastMilk, ago(1), ml: 90),
+        entry(EntryType.bottle, ago(2), ml: 90),
+      ], testNow);
+      expect(order, [QuickAction.wet, QuickAction.bottle, QuickAction.dirty, QuickAction.breast, QuickAction.pump]);
+    });
+
+    test('breastfeeds and pump sessions count', () {
+      final order = quickAddOrder([
+        entry(EntryType.pump, ago(1)),
+        entry(EntryType.pump, ago(2)),
+        entry(EntryType.breast, ago(1)),
+      ], testNow);
+      expect(order.take(2), [QuickAction.pump, QuickAction.breast]);
+    });
+
+    test('counts the 14 days before today only', () {
+      final midnight = DateTime(testNow.year, testNow.month, testNow.day);
+      final first = DateTime(testNow.year, testNow.month, testNow.day - 14);
+      expect(quickAddOrder([wet(midnight), wet(first.subtract(const Duration(minutes: 1)))], testNow), usual);
+      expect(quickAddOrder([wet(first)], testNow).first, QuickAction.wet);
+      expect(quickAddOrder([wet(midnight.subtract(const Duration(minutes: 1)))], testNow).first, QuickAction.wet);
+    });
+  });
+
   test('age label', () {
     final now = DateTime(2026, 10, 13);
     expect(ageLabel(DateTime(2026, 10, 13), now), 'Born today');

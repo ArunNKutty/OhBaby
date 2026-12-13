@@ -1,6 +1,7 @@
 # Official DuckDB CLI from duckdb/duckdb, plus a shell that keeps stdin open.
 # Railway does not keep a container stdin open, and the CLI exits after quack_serve returns.
-FROM duckdb/duckdb AS cli
+# The extensions below only load in this exact version.
+FROM duckdb/duckdb:1.5.6 AS cli
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gzip \

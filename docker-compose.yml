@@ -3,7 +3,7 @@ services:
   # (docker run -v …:/workspace -w /workspace duckdb/duckdb). The published tag is
   # current DuckDB (1.5.6 here), which includes the Quack server.
   duckdb:
-    image: duckdb/duckdb
+    image: duckdb/duckdb:1.5.6
     entrypoint: ["/duckdb"]
     command:
       - -unsigned

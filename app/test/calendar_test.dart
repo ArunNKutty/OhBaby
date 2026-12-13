@@ -437,6 +437,15 @@ void main() {
       expect((await DriftFeedingRepository(db).load()).appointments, isEmpty);
       expect(store.appointmentsSyncToken, '0');
     }
+    // Log out while an upload is being confirmed.
+    final store = FeedingStore(repository: DriftFeedingRepository(db));
+    await store.load();
+    await store.saveAppointment(visit('0', testNow));
+    final confirming = store.applyAppointments([rows.first], sent: '0');
+    await store.signOutLocal();
+    await confirming;
+    expect(store.appointments, isEmpty);
+    expect((await DriftFeedingRepository(db).load()).appointments, isEmpty);
   });
 
   testWidgets('text is limited the way the server counts it', (tester) async {

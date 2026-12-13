@@ -208,9 +208,10 @@ class SyncService {
       if (op.startsWith(deleteAppointmentOp)) {
         final res = await _authed(api, 'DELETE', path,
             query: {'at': op.substring(deleteAppointmentOp.length)}, ok: const {200, 404});
-        await store.ackOutbox(id);
         // Still there when another phone changed it after this delete.
-        if (res.statusCode == 200) await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>]);
+        await store.applyAppointments([
+          if (res.statusCode == 200) jsonDecode(res.body) as Map<String, dynamic>,
+        ], sent: id);
       } else if (op == saveAppointmentOp) {
         Appointment? stored() => store.appointments.where((a) => a.id == id).firstOrNull;
         final sent = stored();
@@ -218,9 +219,8 @@ class SyncService {
         final res = await _authed(api, 'PUT', path, body: sent.toJson());
         // Changed again while it was on its way: the new version still waits.
         if (!identical(stored(), sent)) continue;
-        await store.ackOutbox(id);
         // The server answers with a newer version when another phone has one.
-        await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>]);
+        await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>], sent: id);
       }
     }
   }

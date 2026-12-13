@@ -237,9 +237,11 @@ class FeedingStore extends ChangeNotifier {
   }
 
   /// Takes the server's versions, except where a change here is still waiting
-  /// to be sent. Stops when the user logs out halfway.
-  Future<void> applyAppointments(Iterable<Map<String, dynamic>> rows, {String? syncToken}) async {
+  /// to be sent. [sent] is the id of a change the server has now. Stops when the
+  /// user logs out halfway.
+  Future<void> applyAppointments(Iterable<Map<String, dynamic>> rows, {String? sent, String? syncToken}) async {
     final baby = _babyId;
+    if (sent != null) await ackOutbox(sent);
     for (final row in rows) {
       if (_babyId != baby) return;
       final id = row['id'] as String;

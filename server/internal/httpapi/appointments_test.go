@@ -68,7 +68,7 @@ func TestAppointments(t *testing.T) {
 	if got := put(token, base+"/"+id, appointmentBody("2026-12-12T10:00:00Z", `,"title":"Old"`), http.StatusOK); got["title"] != "2-month check-up" {
 		t.Errorf("older change won: %v", got["title"])
 	}
-	put(token, base+"/"+id, appointmentBody("2026-12-13T11:00:00Z", `,"title":"Moved"`), http.StatusOK)
+	put(token, base+"/"+id, appointmentBody("2026-12-13T11:00:00Z", `,"title":"Moved","with":"Dr Patel","place":"Clinic","notes":"Ask","visit_notes":"Fine"`), http.StatusOK)
 
 	// Another family can neither read, change, delete nor take over the id.
 	if rr := do(srv, http.MethodGet, base, stranger, nil); rr.Code != http.StatusNotFound {
@@ -101,6 +101,11 @@ func TestAppointments(t *testing.T) {
 	gone := list("?since=" + fmt.Sprint(before))
 	if len(gone.Appointments) != 1 || gone.Appointments[0]["deleted"] != true || gone.SyncToken <= before {
 		t.Fatalf("tombstone: %+v", gone)
+	}
+	for _, text := range []string{"title", "with", "place", "notes", "visit_notes"} {
+		if gone.Appointments[0][text] != "" {
+			t.Errorf("deleted appointment still has its %s: %v", text, gone.Appointments[0][text])
+		}
 	}
 	if p := list("?since=" + fmt.Sprint(gone.SyncToken)); len(p.Appointments) != 0 || p.SyncToken != gone.SyncToken {
 		t.Fatalf("nothing new: %+v", p)

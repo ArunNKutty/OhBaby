@@ -48,9 +48,13 @@ Finder banner() => find.textContaining(RegExp(r'^2-month check-up  '), findRichT
 class _BrokenRepository extends MemoryFeedingRepository {
   bool broken = true;
 
+  /// How long a working write takes.
+  Duration delay = Duration.zero;
+
   @override
   Future<void> upsertAppointment(Appointment appointment, {String? op}) async {
     if (broken) throw StateError('disk full');
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     await super.upsertAppointment(appointment, op: op);
   }
 }
@@ -297,6 +301,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.appointments, hasLength(1));
       expect(find.text('New appointment'), findsNothing);
+
+      // Close while the write is still running: only the form goes.
+      repo.delay = const Duration(milliseconds: 50);
+      await tester.tap(find.text('Add appointment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(store.appointments, hasLength(2));
+      expect(find.text('Add appointment'), findsOneWidget);
     });
   });
 

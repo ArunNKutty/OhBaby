@@ -85,7 +85,8 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
       }
       return;
     }
-    if (mounted) Navigator.pop(context, true);
+    // Not when Close was tapped meanwhile: that would close the screen below.
+    if (mounted && ModalRoute.of(context)!.isCurrent) Navigator.pop(context, true);
   }
 
   Future<void> _save() => _finish(() => widget.store.saveAppointment(Appointment(

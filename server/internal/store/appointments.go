@@ -60,14 +60,16 @@ func (s *Store) UpsertAppointment(ctx context.Context, userID string, a Appointm
 }
 
 // DeleteAppointment deletes unless the appointment changed after at, and
-// returns what is stored then.
+// returns what is stored then. The row stays, without its texts, so that other
+// phones hear about the delete.
 func (s *Store) DeleteAppointment(ctx context.Context, userID, babyID, id string, at time.Time) (Appointment, error) {
 	if _, err := s.role(ctx, userID, babyID); err != nil {
 		return Appointment{}, err
 	}
 	if err := s.exec(ctx, `
 		UPDATE appointments
-		SET deleted_at = ?, updated_at = ?, change_no = nextval('change_seq')
+		SET title = '', with_whom = '', place = '', notes = '', visit_notes = '',
+			deleted_at = ?, updated_at = ?, change_no = nextval('change_seq')
 		WHERE id = ? AND baby_id = ? AND deleted_at IS NULL AND updated_at <= ?`, at.UTC(), at.UTC(), id, babyID, at.UTC()); err != nil {
 		return Appointment{}, err
 	}

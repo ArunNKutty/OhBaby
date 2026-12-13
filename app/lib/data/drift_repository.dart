@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/appointment.dart';
 import '../models/entry.dart';
 import 'app_database.dart';
 import 'feeding_repository.dart';
@@ -13,6 +16,7 @@ class DriftFeedingRepository implements FeedingRepository {
   @override
   Future<RepoSnapshot> load() async {
     final rows = await db.select(db.entries).get();
+    final appointments = await db.select(db.appointments).get();
     final metas = await db.select(db.metaEntries).get();
     final queued = await db.select(db.outboxEntries).get();
     final photo = await (db.select(db.localBlobs)..where((t) => t.key.equals('baby_photo'))).getSingleOrNull();
@@ -24,6 +28,7 @@ class DriftFeedingRepository implements FeedingRepository {
     }
     return RepoSnapshot(
       entries: rows.map(_fromRow).whereType<Entry>().toList(),
+      appointments: [for (final a in appointments) Appointment.fromJson(jsonDecode(a.json) as Map<String, dynamic>)],
       babyName: meta['baby_name'] ?? 'My baby',
       babyId: babyId,
       meta: meta,
@@ -85,6 +90,19 @@ class DriftFeedingRepository implements FeedingRepository {
   Future<void> deleteEntry(String id) => (db.delete(db.entries)..where((t) => t.id.equals(id))).go();
 
   @override
+  Future<void> upsertAppointment(Appointment appointment, {String? op}) => db.transaction(() async {
+        final row = AppointmentsCompanion.insert(id: appointment.id, json: jsonEncode(appointment.toJson()));
+        await db.into(db.appointments).insertOnConflictUpdate(row);
+        if (op != null) await setOutbox(appointment.id, op);
+      });
+
+  @override
+  Future<void> deleteAppointment(String id, {String? op}) => db.transaction(() async {
+        await (db.delete(db.appointments)..where((t) => t.id.equals(id))).go();
+        if (op != null) await setOutbox(id, op);
+      });
+
+  @override
   Future<void> setMeta(String key, String value) =>
       db.into(db.metaEntries).insertOnConflictUpdate(MetaEntriesCompanion.insert(key: key, value: value));
 
@@ -112,6 +130,7 @@ class DriftFeedingRepository implements FeedingRepository {
   Future<void> wipe() async {
     await db.transaction(() async {
       await db.delete(db.entries).go();
+      await db.delete(db.appointments).go();
       await db.delete(db.outboxEntries).go();
       await db.delete(db.metaEntries).go();
       await db.delete(db.localBlobs).go();

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import '../models/appointment.dart';
 import '../models/entry.dart';
 import 'feeding_repository.dart';
 
@@ -10,6 +11,7 @@ class MemoryFeedingRepository implements FeedingRepository {
   MemoryFeedingRepository({String? babyId}) : babyId = babyId ?? const Uuid().v4();
 
   final List<Entry> _entries = [];
+  final Map<String, Appointment> _appointments = {};
   String babyName = 'My baby';
   String babyId;
   final Map<String, String> meta = {};
@@ -19,6 +21,7 @@ class MemoryFeedingRepository implements FeedingRepository {
   @override
   Future<RepoSnapshot> load() async => RepoSnapshot(
         entries: List.of(_entries),
+        appointments: List.of(_appointments.values),
         babyName: meta['baby_name'] ?? babyName,
         babyId: meta['baby_id'] ?? babyId,
         meta: Map.of(meta),
@@ -38,6 +41,18 @@ class MemoryFeedingRepository implements FeedingRepository {
 
   @override
   Future<void> deleteEntry(String id) async => _entries.removeWhere((e) => e.id == id);
+
+  @override
+  Future<void> upsertAppointment(Appointment appointment, {String? op}) async {
+    _appointments[appointment.id] = appointment;
+    if (op != null) outbox[appointment.id] = op;
+  }
+
+  @override
+  Future<void> deleteAppointment(String id, {String? op}) async {
+    _appointments.remove(id);
+    if (op != null) outbox[id] = op;
+  }
 
   @override
   Future<void> setMeta(String key, String value) async => meta[key] = value;
@@ -63,6 +78,7 @@ class MemoryFeedingRepository implements FeedingRepository {
   @override
   Future<void> wipe() async {
     _entries.clear();
+    _appointments.clear();
     outbox.clear();
     meta.clear();
     blobs.clear();

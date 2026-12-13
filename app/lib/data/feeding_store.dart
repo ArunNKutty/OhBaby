@@ -1,14 +1,21 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/appointment.dart';
 import '../models/entry.dart';
 import '../models/live_timer.dart';
 import '../sync/api_client.dart';
 import 'feeding_repository.dart';
 import 'memory_repository.dart';
+
+/// Outbox operations for appointments. Entries use 'upsert' and 'delete'.
+/// A delete is followed by its time: "appointment_delete:2026-12-13T10:00:00Z".
+const saveAppointmentOp = 'appointment_save';
+const deleteAppointmentOp = 'appointment_delete:';
 
 /// In-memory view of the log. Every change goes through the repository.
 class FeedingStore extends ChangeNotifier {
@@ -19,6 +26,7 @@ class FeedingStore extends ChangeNotifier {
   bool storageReady;
   bool _storageOpening = false;
   final List<Entry> _entries = [];
+  final List<Appointment> _appointments = [];
   final Map<String, String> _outbox = {};
   final Map<String, String> _meta = {};
   final List<Map<String, dynamic>> _events = [];
@@ -38,6 +46,9 @@ class FeedingStore extends ChangeNotifier {
   DateTime Function() now = DateTime.now;
 
   List<Entry> get entries => List.unmodifiable(_entries);
+
+  /// Earliest first.
+  List<Appointment> get appointments => List.unmodifiable(_appointments);
   String get babyName => _babyName;
   String get babyId => _babyId;
   Uint8List? get babyPhoto => _babyPhoto;
@@ -47,6 +58,22 @@ class FeedingStore extends ChangeNotifier {
   String? get refreshToken => _meta['refresh_token'];
   Map<String, String> get outbox => Map.unmodifiable(_outbox);
   String? get syncToken => _meta['sync_token'];
+  String get appointmentsSyncToken => _meta['appointments_sync_token'] ?? '0';
+
+  /// The first appointment that is not over yet.
+  Appointment? get nextAppointment => _appointments.where((a) => !a.isOver(now())).firstOrNull;
+
+  /// The appointment for the banner on Today: the first one within a week that
+  /// was not dismissed on this device.
+  Appointment? get bannerAppointment {
+    final at = now();
+    final limit = at.add(const Duration(days: 7));
+    return _appointments
+        .where((a) => !a.isOver(at) && !a.start.isAfter(limit) && !_dismissedAppointments.contains(a.id))
+        .firstOrNull;
+  }
+
+  List<String> get _dismissedAppointments => (_meta['dismissed_appointments'] ?? '').split(',');
 
   DateTime? get birthDate {
     final raw = _meta['baby_birth_date'];
@@ -99,12 +126,17 @@ class FeedingStore extends ChangeNotifier {
     try {
       final repo = await open();
       final stagedEntries = List<Entry>.from(_entries);
+      final stagedAppointments = List<Appointment>.from(_appointments);
       final stagedOutbox = Map<String, String>.from(_outbox);
       _repo = repo;
       await load();
       for (final entry in stagedEntries) {
         if (_entries.any((e) => e.id == entry.id)) continue;
         await upsert(entry);
+      }
+      for (final appointment in stagedAppointments) {
+        if (_appointments.any((a) => a.id == appointment.id)) continue;
+        await saveAppointment(appointment);
       }
       for (final queued in stagedOutbox.entries) {
         if (_outbox.containsKey(queued.key)) continue;
@@ -124,6 +156,10 @@ class FeedingStore extends ChangeNotifier {
     _entries
       ..clear()
       ..addAll(snap.entries);
+    _appointments
+      ..clear()
+      ..addAll(snap.appointments)
+      ..sort((a, b) => a.start.compareTo(b.start));
     _babyName = snap.babyName;
     _babyId = snap.babyId;
     _babyPhoto = snap.babyPhoto;
@@ -170,6 +206,77 @@ class FeedingStore extends ChangeNotifier {
     await _queue(id, 'delete');
     notifyListeners();
     await _afterChange();
+  }
+
+  /// Returns once the appointment is stored here; the backup follows by itself.
+  /// Throws when this device cannot store it.
+  Future<void> saveAppointment(Appointment appointment) async {
+    await _storeAppointment(appointment.id, appointment, op: saveAppointmentOp);
+    notifyListeners();
+    unawaited(_afterChange());
+  }
+
+  Future<void> deleteAppointment(String id) async {
+    await _storeAppointment(id, null, op: '$deleteAppointmentOp${changeTime(id).toUtc().toIso8601String()}');
+    notifyListeners();
+    unawaited(_afterChange());
+  }
+
+  /// The time to give a change made now. Never older than the stored version,
+  /// even when the phone that wrote it runs ahead, or the server would ignore
+  /// the change.
+  DateTime changeTime(String id) {
+    final stored = _appointment(id)?.updatedAt;
+    return stored != null && stored.isAfter(now()) ? stored : now();
+  }
+
+  /// Hides the Today banner for this appointment, on this device only.
+  Future<void> dismissAppointment(String id) async {
+    await _putMeta('dismissed_appointments', [..._dismissedAppointments, id].join(','));
+    notifyListeners();
+  }
+
+  /// Takes the server's versions, except where a change here is still waiting
+  /// to be sent. [sent] is the id of a change the server has now. Stops when the
+  /// user logs out halfway.
+  Future<void> applyAppointments(Iterable<Map<String, dynamic>> rows, {String? sent, String? syncToken}) async {
+    final baby = _babyId;
+    if (sent != null) await ackOutbox(sent);
+    for (final row in rows) {
+      if (_babyId != baby) return;
+      final id = row['id'] as String;
+      if (_outbox.containsKey(id)) continue;
+      await _storeAppointment(id, row['deleted'] == true ? null : Appointment.fromJson(row));
+    }
+    if (_babyId != baby) return;
+    if (syncToken != null) await _putMeta('appointments_sync_token', syncToken);
+    notifyListeners();
+  }
+
+  Appointment? _appointment(String id) => _appointments.where((a) => a.id == id).firstOrNull;
+
+  /// Stores [next] under [id], or removes it when null. Memory changes first, so
+  /// a sync that runs meanwhile sees the change, and goes back if the write fails.
+  Future<void> _storeAppointment(String id, Appointment? next, {String? op}) async {
+    void remember(Appointment? appointment, String? op) {
+      _appointments.removeWhere((a) => a.id == id);
+      if (appointment != null) {
+        _appointments
+          ..add(appointment)
+          ..sort((a, b) => a.start.compareTo(b.start));
+      }
+      op == null ? _outbox.remove(id) : _outbox[id] = op;
+    }
+
+    final before = _appointment(id);
+    final opBefore = _outbox[id];
+    remember(next, op ?? opBefore);
+    try {
+      await (next == null ? _repo.deleteAppointment(id, op: op) : _repo.upsertAppointment(next, op: op));
+    } catch (_) {
+      remember(before, opBefore);
+      rethrow;
+    }
   }
 
   Future<void> setBabyName(String name) async {
@@ -292,6 +399,7 @@ class FeedingStore extends ChangeNotifier {
     await _putMeta('baby_birth_date', birthDate ?? '');
     await _putMeta('baby_dirty', '0');
     await _putMeta('sync_token', '0');
+    await _putMeta('appointments_sync_token', '0');
     notifyListeners();
   }
 
@@ -324,15 +432,17 @@ class FeedingStore extends ChangeNotifier {
   /// Clears everything on this device except the anonymous id and the
   /// appearance choice, which belong to the phone rather than the account.
   Future<void> signOutLocal() async {
-    _entries.clear();
-    _outbox.clear();
-    _events.clear();
     final anon = _meta['anon_id'];
     final appearance = _meta['appearance'];
-    await _repo.wipe();
-    _meta.clear();
-    _babyName = 'My baby';
+    // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
+    _meta.clear();
+    await _repo.wipe();
+    _entries.clear();
+    _appointments.clear();
+    _outbox.clear();
+    _events.clear();
+    _babyName = 'My baby';
     _babyPhoto = null;
     await _repo.setMeta('baby_id', _babyId);
     await _repo.setMeta('baby_name', _babyName);

@@ -251,6 +251,10 @@ func TestDeleteAccountRemovesEntries(t *testing.T) {
 		entryBody(`"type":"diaper","diaper":"wet"`)); rr.Code != http.StatusOK {
 		t.Fatal(rr.Body.String())
 	}
+	if rr := do(srv, http.MethodPut, "/v1/babies/"+baby+"/appointments/77777777-7777-4777-8777-777777777777", token,
+		appointmentBody("2026-10-05T09:00:00Z", "")); rr.Code != http.StatusOK {
+		t.Fatal(rr.Body.String())
+	}
 	if rr := do(srv, http.MethodDelete, "/v1/me", token, nil); rr.Code != http.StatusOK && rr.Code != http.StatusNoContent {
 		t.Fatalf("delete me: %d %s", rr.Code, rr.Body.String())
 	}
@@ -258,6 +262,14 @@ func TestDeleteAccountRemovesEntries(t *testing.T) {
 	token2 := newFamily(t, srv, st, "12121212-1212-4121-8121-121212121212", "34343434-3434-4343-8343-343434343434")
 	if rr := do(srv, http.MethodGet, "/v1/babies/"+baby+"/entries", token2, nil); rr.Code != http.StatusNotFound {
 		t.Fatalf("old baby still reachable: %d", rr.Code)
+	}
+	// Nor when the same baby id is created again.
+	do(srv, http.MethodPost, "/v1/babies", token2, []byte(`{"id":"`+baby+`","name":"Bea"}`))
+	for _, list := range []string{"entries", "appointments"} {
+		rr := do(srv, http.MethodGet, "/v1/babies/"+baby+"/"+list, token2, nil)
+		if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"`+list+`":[]`) {
+			t.Fatalf("%s left behind: %d %s", list, rr.Code, rr.Body.String())
+		}
 	}
 }
 

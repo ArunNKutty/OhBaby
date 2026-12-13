@@ -4,6 +4,7 @@ import '../data/feeding_store.dart';
 import '../models/trends.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../theme.dart';
+import 'calendar_screen.dart';
 import 'profile_screen.dart';
 import 'today_screen.dart';
 import 'trends_screen.dart';
@@ -52,8 +53,9 @@ class _MainShellState extends State<MainShell> {
               child: IndexedStack(
                 index: _tab,
                 children: [
-                  TodayScreen(store: widget.store, day: _day),
+                  TodayScreen(store: widget.store, day: _day, onOpenCalendar: () => setState(() => _tab = 2)),
                   TrendsScreen(store: widget.store, onOpenDay: _openDay),
+                  CalendarScreen(store: widget.store),
                   ProfileScreen(store: widget.store),
                 ],
               ),
@@ -81,6 +83,8 @@ class _MainShellState extends State<MainShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today), label: 'Today'),
           NavigationDestination(icon: Icon(Icons.auto_graph), selectedIcon: Icon(Icons.auto_graph), label: 'Trends'),
+          NavigationDestination(
+              icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month_rounded), label: 'Calendar'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
         ],
       ),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../data/feeding_store.dart';
+import '../models/appointment.dart';
 import '../models/entry.dart';
 import 'api_client.dart';
 import 'entry_codec.dart';
@@ -22,6 +23,8 @@ class SyncService {
       await _ensureBaby(api);
       await _push(api);
       await _pull(api);
+      await _pushAppointments(api);
+      await _pullAppointments(api);
       await _flushEvents(api);
       store.setSyncResult(at: DateTime.now());
     } on ApiException catch (e) {
@@ -72,14 +75,23 @@ class SyncService {
     Object? body,
     Set<int> ok = const {200},
   }) async {
-    Future<http.Response> once(String token) {
+    // Logging out gives the store a new baby. An answer that comes in after that
+    // belongs to the old account and must not be stored.
+    final baby = store.babyId;
+    void checkStillSignedIn() {
+      if (store.babyId != baby) throw ApiException('Signed out during the sync.');
+    }
+
+    Future<http.Response> once(String token) async {
       final req = http.Request(method, api.uri(path, query));
       req.headers['Authorization'] = 'Bearer $token';
       if (body != null) {
         req.headers['Content-Type'] = 'application/json';
         req.body = jsonEncode(body);
       }
-      return api.send(req, ok: ok);
+      final res = await api.send(req, ok: ok);
+      checkStillSignedIn();
+      return res;
     }
 
     try {
@@ -87,6 +99,7 @@ class SyncService {
     } on ApiException catch (e) {
       if (e.status != 401 || store.refreshToken == null) rethrow;
       final session = await api.refresh(store.refreshToken!);
+      checkStillSignedIn();
       await store.updateAccessToken(session.accessToken, session.refreshToken);
       return once(session.accessToken);
     }
@@ -134,6 +147,7 @@ class SyncService {
   Future<void> _push(ApiClient api) async {
     final pending = Map<String, String>.of(store.outbox);
     for (final entry in pending.entries) {
+      if (entry.value == saveAppointmentOp || entry.value.startsWith(deleteAppointmentOp)) continue;
       if (entry.value == 'delete') {
         try {
           await _authed(
@@ -186,6 +200,43 @@ class SyncService {
     await store.applyRemote(remote, deletedIds: deleted);
     final token = json['sync_token'];
     if (token != null) await store.setSyncToken(token.toString());
+  }
+
+  Future<void> _pushAppointments(ApiClient api) async {
+    for (final MapEntry(key: id, value: op) in store.outbox.entries) {
+      final path = '/v1/babies/${store.babyId}/appointments/$id';
+      if (op.startsWith(deleteAppointmentOp)) {
+        final res = await _authed(api, 'DELETE', path,
+            query: {'at': op.substring(deleteAppointmentOp.length)}, ok: const {200, 404});
+        // Still there when another phone changed it after this delete.
+        await store.applyAppointments([
+          if (res.statusCode == 200) jsonDecode(res.body) as Map<String, dynamic>,
+        ], sent: id);
+      } else if (op == saveAppointmentOp) {
+        Appointment? stored() => store.appointments.where((a) => a.id == id).firstOrNull;
+        final sent = stored();
+        if (sent == null) continue; // Deleted since the loop began: the next sync sends that.
+        final res = await _authed(api, 'PUT', path, body: sent.toJson());
+        // Changed again while it was on its way: the new version still waits.
+        if (!identical(stored(), sent)) continue;
+        // The server answers with a newer version when another phone has one.
+        await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>], sent: id);
+      }
+    }
+  }
+
+  Future<void> _pullAppointments(ApiClient api) async {
+    final res = await _authed(
+      api,
+      'GET',
+      '/v1/babies/${store.babyId}/appointments',
+      query: {'since': store.appointmentsSyncToken},
+    );
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    await store.applyAppointments(
+      (json['appointments'] as List<dynamic>).cast<Map<String, dynamic>>(),
+      syncToken: '${json['sync_token']}',
+    );
   }
 
   Future<void> _flushEvents(ApiClient api) async {

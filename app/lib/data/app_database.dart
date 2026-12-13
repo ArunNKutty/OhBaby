@@ -28,6 +28,16 @@ class Entries extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Appointments as the JSON the server uses. They are only ever read all at once.
+@DataClassName('StoredAppointment')
+class Appointments extends Table {
+  TextColumn get id => text()();
+  TextColumn get json => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class OutboxEntries extends Table {
   TextColumn get entryId => text()();
   TextColumn get op => text()();
@@ -53,7 +63,7 @@ class LocalBlobs extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Entries, OutboxEntries, MetaEntries, LocalBlobs])
+@DriftDatabase(tables: [Entries, Appointments, OutboxEntries, MetaEntries, LocalBlobs])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
       : super(
@@ -70,5 +80,12 @@ class AppDatabase extends _$AppDatabase {
         );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (m, from, to) async {
+          if (from < 2) await m.createTable(appointments);
+        },
+      );
 }

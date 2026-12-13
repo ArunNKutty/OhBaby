@@ -65,6 +65,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/babies/{id}/entries", s.listEntries)
 	s.mux.HandleFunc("PUT /v1/babies/{id}/entries/{entryId}", s.putEntry)
 	s.mux.HandleFunc("DELETE /v1/babies/{id}/entries/{entryId}", s.deleteEntry)
+	s.mux.HandleFunc("GET /v1/babies/{id}/appointments", s.listAppointments)
+	s.mux.HandleFunc("PUT /v1/babies/{id}/appointments/{appointmentId}", s.putAppointment)
+	s.mux.HandleFunc("DELETE /v1/babies/{id}/appointments/{appointmentId}", s.deleteAppointment)
 	s.mux.HandleFunc("POST /v1/events", s.postEvents)
 	if s.cfg.WebRoot != "" {
 		s.mux.Handle("/", s.staticHandler())

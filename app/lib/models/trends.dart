@@ -35,6 +35,35 @@ List<Entry> entriesOnDay(Iterable<Entry> all, DateTime day) =>
 List<Entry> entriesBetween(Iterable<Entry> all, DateTime from, DateTime to) =>
     all.where((e) => !e.start.isBefore(from) && e.start.isBefore(to)).toList();
 
+/// The buttons in Quick add, in the order they have before any use.
+enum QuickAction {
+  breast,
+  pump,
+  bottle,
+  wet,
+  dirty;
+
+  /// Whether logging [e] is a use of this button.
+  bool covers(Entry e) => switch (this) {
+        QuickAction.breast => e.type == EntryType.breast,
+        QuickAction.pump => e.type == EntryType.pump,
+        QuickAction.bottle => e.isBottle,
+        QuickAction.wet => e.diaper == DiaperKind.wet || e.diaper == DiaperKind.both,
+        QuickAction.dirty => e.diaper == DiaperKind.dirty || e.diaper == DiaperKind.both,
+      };
+}
+
+/// Most used first over the 14 days before today; equal ones keep their usual
+/// order. Today does not count, so a button does not move while being used.
+List<QuickAction> quickAddOrder(Iterable<Entry> all, DateTime now) {
+  final recent = entriesBetween(all, DateTime(now.year, now.month, now.day - 14), dateOnly(now));
+  final uses = {for (final a in QuickAction.values) a: recent.where(a.covers).length};
+  return [...QuickAction.values]..sort((a, b) {
+      final byUse = uses[b]!.compareTo(uses[a]!);
+      return byUse != 0 ? byUse : a.index.compareTo(b.index);
+    });
+}
+
 /// What one day (or several) adds up to.
 class Totals {
   const Totals({

@@ -103,40 +103,40 @@ class _TodayScreenState extends State<TodayScreen> {
   List<Widget> _quickAdd() {
     final now = store.now();
     final timer = store.liveTimer;
-    final chips = <Widget>[];
+    final chips = <QuickAction, Widget>{};
     if (timer != null && timer.type == EntryType.breast) {
       final side = timer.running == TimerSide.right ? 'right' : 'left';
-      chips.add(_QuickChip(
+      chips[QuickAction.breast] = _QuickChip(
         type: EntryType.breast,
         title: 'Breastfeed',
         subtitle: timer.isRunning ? 'Timing $side · ${formatClock(timer.totalAt(now))}' : 'Paused · ${formatClock(timer.totalAt(now))}',
         onTap: () => openEntrySheet(context, store, EntryType.breast),
-      ));
+      );
     } else {
-      chips.add(_QuickChip(
+      chips[QuickAction.breast] = _QuickChip(
         type: EntryType.breast,
         title: 'Breastfeed',
         subtitle: 'Next: ${store.nextSide.name} side',
         onTap: () => openEntrySheet(context, store, EntryType.breast),
-      ));
+      );
     }
     if (timer != null && timer.type == EntryType.pump) {
-      chips.add(_QuickChip(
+      chips[QuickAction.pump] = _QuickChip(
         type: EntryType.pump,
         title: 'Pump',
         subtitle: '${timer.isRunning ? 'Timing' : 'Paused'} · ${formatClock(timer.totalAt(now))}',
         onTap: () => openEntrySheet(context, store, EntryType.pump),
-      ));
+      );
     } else {
-      chips.add(_QuickChip(
+      chips[QuickAction.pump] = _QuickChip(
         type: EntryType.pump,
         title: 'Pump',
         subtitle: 'Timer',
         onTap: () => openEntrySheet(context, store, EntryType.pump, startTimer: true),
-      ));
+      );
     }
     final last = store.lastBottle;
-    chips.add(_QuickChip(
+    chips[QuickAction.bottle] = _QuickChip(
       type: last?.type ?? EntryType.bottle,
       title: last == null ? 'Bottle' : 'Bottle ${last.amountMl} ml',
       subtitle: last?.type.shortLabel ?? 'Add amount',
@@ -151,9 +151,9 @@ class _TodayScreenState extends State<TodayScreen> {
           '${last.type.shortLabel.toLowerCase()} ${last.amountMl} ml',
         );
       },
-    ));
+    );
     for (final kind in [DiaperKind.wet, DiaperKind.dirty]) {
-      chips.add(_QuickChip(
+      chips[kind == DiaperKind.wet ? QuickAction.wet : QuickAction.dirty] = _QuickChip(
         type: EntryType.diaper,
         title: 'Diaper',
         subtitle: kind.label,
@@ -161,9 +161,21 @@ class _TodayScreenState extends State<TodayScreen> {
           final at = store.now();
           _quickSave(Entry(id: store.newId(), type: EntryType.diaper, start: at, end: at, diaper: kind), 'diaper (${kind.label.toLowerCase()})');
         },
-      ));
+      );
     }
-    return chips;
+    final order = quickAddOrder(store.entries, now);
+    // A button with a timer on it goes first, so it is in view.
+    final timed = switch (timer?.type) {
+      EntryType.breast => QuickAction.breast,
+      EntryType.pump => QuickAction.pump,
+      _ => null,
+    };
+    if (timed != null) {
+      order
+        ..remove(timed)
+        ..insert(0, timed);
+    }
+    return [for (final action in order) chips[action]!];
   }
 
   @override

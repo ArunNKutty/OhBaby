@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../data/feeding_store.dart';
 import '../models/trends.dart';
+import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../theme.dart';
 import 'calendar_screen.dart';
 import 'profile_screen.dart';
+import 'shared_log_screen.dart';
 import 'today_screen.dart';
 import 'trends_screen.dart';
 
@@ -24,6 +26,31 @@ class _MainShellState extends State<MainShell> {
 
   /// The day shown on Today. Trends sets it when a day is tapped.
   late final _day = ValueNotifier<DateTime>(dateOnly(widget.store.now()));
+
+  @override
+  void initState() {
+    super.initState();
+    final invite = takeInvite();
+    if (invite != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _confirmInvite(invite));
+    }
+  }
+
+  Future<void> _confirmInvite(String invite) async {
+    if (!mounted) return;
+    final join = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Join a family?'),
+        content: Text('Open the shared log as ${widget.store.userEmail}? Your own log stays separate.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Join')),
+        ],
+      ),
+    );
+    if (mounted && join == true) await joinFamily(context, widget.store, invite);
+  }
 
   @override
   void dispose() {
@@ -56,7 +83,7 @@ class _MainShellState extends State<MainShell> {
                   TodayScreen(store: widget.store, day: _day, onOpenCalendar: () => setState(() => _tab = 2)),
                   TrendsScreen(store: widget.store, onOpenDay: _openDay),
                   CalendarScreen(store: widget.store),
-                  ProfileScreen(store: widget.store),
+                  ProfileScreen(store: widget.store, active: _tab == 3),
                 ],
               ),
             ),

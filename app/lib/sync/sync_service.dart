@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../data/feeding_store.dart';
 import '../models/appointment.dart';
 import '../models/entry.dart';
+import '../models/family.dart';
 import 'api_client.dart';
 import 'entry_codec.dart';
 
@@ -14,6 +15,41 @@ class SyncService {
   final FeedingStore store;
   bool _running = false;
 
+  Future<Family> family() async {
+    final res = await _authed(store.api!, 'GET', '/v1/babies/${store.babyId}/invites');
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return (
+      invites: (data['invites'] as List).cast<Map<String, dynamic>>().map(FamilyInvite.fromJson).toList(),
+      shared: (data['shared'] as List).cast<Map<String, dynamic>>().map(SharedLog.fromJson).toList(),
+    );
+  }
+
+  Future<FamilyInvite> invite(String name, String relationship, bool canEdit) async {
+    final res = await _authed(store.api!, 'POST', '/v1/babies/${store.babyId}/invites', body: {
+      'name': name,
+      'relationship': relationship,
+      'can_edit': canEdit,
+    });
+    return FamilyInvite.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  Future<void> revokeInvite(String id) async {
+    await _authed(store.api!, 'DELETE', '/v1/babies/${store.babyId}/invites/$id');
+  }
+
+  Future<SharedLog> acceptInvite(String code) async {
+    final res = await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
+    return SharedLog.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  // Authenticate with the signed-in account, but keep shared edits and the
+  // pull cursor in a separate, in-memory log, never in the personal outbox.
+  Future<void> syncShared(FeedingStore log) async {
+    final api = store.api!;
+    await _push(api, log);
+    await _pull(api, log);
+  }
+
   Future<void> syncNow() async {
     final api = store.api;
     if (api == null || !store.signedIn || _running) return;
@@ -21,8 +57,8 @@ class SyncService {
     store.setSyncing(true);
     try {
       await _ensureBaby(api);
-      await _push(api);
-      await _pull(api);
+      await _push(api, store);
+      await _pull(api, store);
       await _pushAppointments(api);
       await _pullAppointments(api);
       await _flushEvents(api);
@@ -94,10 +130,13 @@ class SyncService {
       return res;
     }
 
+    final token = await _token(api);
     try {
-      return await once(await _token(api));
+      return await once(token);
     } on ApiException catch (e) {
+      checkStillSignedIn();
       if (e.status != 401 || store.refreshToken == null) rethrow;
+      if (token != store.accessToken) return once(await _token(api));
       final session = await api.refresh(store.refreshToken!);
       checkStillSignedIn();
       await store.updateAccessToken(session.accessToken, session.refreshToken);
@@ -144,7 +183,7 @@ class SyncService {
   String _isoDate(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  Future<void> _push(ApiClient api) async {
+  Future<void> _push(ApiClient api, FeedingStore store) async {
     final pending = Map<String, String>.of(store.outbox);
     for (final entry in pending.entries) {
       if (entry.value == saveAppointmentOp || entry.value.startsWith(deleteAppointmentOp)) continue;
@@ -176,7 +215,7 @@ class SyncService {
     }
   }
 
-  Future<void> _pull(ApiClient api) async {
+  Future<void> _pull(ApiClient api, FeedingStore store) async {
     final since = store.syncToken ?? '0';
     final res = await _authed(
       api,

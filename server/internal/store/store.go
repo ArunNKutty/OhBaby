@@ -194,6 +194,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	}{
 		{1, "migrations/001_init.sql"},
 		{2, "migrations/002_appointments.sql"},
+		{3, "migrations/003_invites.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {
@@ -484,7 +485,7 @@ const entryColumns = `id, baby_id, type, start_utc, end_utc, utc_offset_min, lef
 	created_by, updated_at, deleted_at, change_no`
 
 func (s *Store) UpsertEntry(ctx context.Context, userID string, e Entry) (Entry, error) {
-	if _, err := s.role(ctx, userID, e.BabyID); err != nil {
+	if err := s.entryAccess(ctx, userID, e.BabyID, true); err != nil {
 		return Entry{}, err
 	}
 	existing, err := s.getEntry(ctx, e.ID)
@@ -560,7 +561,7 @@ func (s *Store) DeleteEntry(ctx context.Context, userID, babyID, entryID string,
 
 // EntriesSince returns the baby's changes after the sync token, deletions included.
 func (s *Store) EntriesSince(ctx context.Context, userID, babyID string, since int64) ([]Entry, int64, error) {
-	if _, err := s.role(ctx, userID, babyID); err != nil {
+	if err := s.entryAccess(ctx, userID, babyID, false); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+`
@@ -752,6 +753,10 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM family_invites WHERE accepted_by = ? OR baby_id IN
+		(SELECT baby_id FROM memberships WHERE user_id = ? AND role = 'owner')`, userID, userID); err != nil {
+		return err
+	}
 	for _, b := range babies {
 		if b.Role != "owner" {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM memberships WHERE user_id = ? AND baby_id = ?`, userID, b.ID); err != nil {

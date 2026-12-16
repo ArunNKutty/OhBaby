@@ -114,7 +114,18 @@ class ApiClient {
     return _session(_json(res));
   }
 
-  Future<SessionTokens> refresh(String refreshToken) async {
+  // Family requests and background sync can see the same expired access token.
+  // The refresh token rotates, so only one request may exchange it.
+  final _refreshes = <String, Future<SessionTokens>>{};
+
+  Future<SessionTokens> refresh(String refreshToken) => _refreshes.putIfAbsent(
+        refreshToken,
+        () => _refresh(refreshToken).whenComplete(() {
+          _refreshes.remove(refreshToken);
+        }),
+      );
+
+  Future<SessionTokens> _refresh(String refreshToken) async {
     final res = await _send(
       _jsonRequest('POST', uri('/v1/auth/refresh'), {'refresh_token': refreshToken}),
     );

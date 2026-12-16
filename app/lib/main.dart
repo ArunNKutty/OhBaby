@@ -14,6 +14,7 @@ import 'sync/sync_service.dart';
 import 'theme.dart';
 
 Future<void> main() async {
+  captureInvite();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['TeX Gyre Heros'], await rootBundle.loadString('assets/fonts/GUST-FONT-LICENSE.txt'));

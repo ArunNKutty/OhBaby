@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/feeding_store.dart';
+import '../models/family.dart';
+import '../sync/sync_service.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+Uri whatsappInvite(String message) => Uri.https('wa.me', '/', {'text': message});
+Uri emailInvite(String message) => Uri(
+      scheme: 'mailto',
+      query: 'subject=Oh%20baby%20baby%21%20invitation&body=${Uri.encodeComponent(message)}',
+    );
+
+String ownerName(FeedingStore store) {
+  final name = store.userEmail?.split('@').first ?? '';
+  return name.isEmpty ? 'A parent' : name[0].toUpperCase() + name.substring(1);
+}
+
+Future<void> showInviteSheet(BuildContext context, FeedingStore store, {FamilyInvite? invite}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _InviteSheet(store, invite),
+    );
+
+class _InviteSheet extends StatefulWidget {
+  const _InviteSheet(this.store, this.invite);
+  final FeedingStore store;
+  final FamilyInvite? invite;
+
+  @override
+  State<_InviteSheet> createState() => _InviteSheetState();
+}
+
+class _InviteSheetState extends State<_InviteSheet> {
+  late FamilyInvite? _invite = widget.invite;
+  String _name = '';
+  String? _relationship;
+  bool _canEdit = true;
+  bool _busy = false;
+  String? _feedback;
+
+  Future<void> _create() async {
+    if (_busy) return;
+    if (_name.isEmpty || _relationship == null) {
+      setState(() => _feedback = 'Enter their name and choose who they are.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _feedback = null;
+    });
+    try {
+      final invite = await SyncService(widget.store).invite(_name, _relationship!, _canEdit);
+      if (mounted) setState(() => _invite = invite);
+    } catch (_) {
+      if (mounted) setState(() => _feedback = 'Could not create an invite. Check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copy(String link) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: link));
+      if (mounted) setState(() => _feedback = 'Link copied');
+    } catch (_) {
+      if (mounted) setState(() => _feedback = 'Select the link to copy it manually.');
+    }
+  }
+
+  Future<void> _share(Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication, webOnlyWindowName: uri.scheme == 'mailto' ? '_self' : '_blank')) return;
+    } catch (_) {
+      // A phone may not have a handler for this action.
+    }
+    if (mounted) setState(() => _feedback = 'Could not open the app. Copy the link instead.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final invite = _invite;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(24, 0, 24, MediaQuery.viewInsetsOf(context).bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (invite == null) ...[
+              Text('Invite someone', style: text.headlineMedium),
+              const SizedBox(height: 6),
+              const Text("You'll get a short link to send on WhatsApp or by email."),
+              TextField(
+                autofocus: true,
+                enabled: !_busy,
+                textCapitalization: TextCapitalization.words,
+                maxLength: 80,
+                decoration: const InputDecoration(labelText: 'Their name', counterText: ''),
+                onChanged: (value) => _name = value.trim(),
+              ),
+              const SizedBox(height: 20),
+              Text('Who they are', style: text.titleMedium),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final role in relationships)
+                    ChoiceChip(
+                      label: Text(role),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      side: BorderSide(color: context.colors.divider),
+                      selected: role == _relationship,
+                      onSelected: _busy ? null : (_) => setState(() => _relationship = role),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text('What they can do', style: text.titleMedium),
+              const SizedBox(height: 10),
+              Segmented<bool>(
+                expand: true,
+                options: permissions,
+                selected: _canEdit,
+                onChanged: (value) {
+                  if (!_busy) setState(() => _canEdit = value);
+                },
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: _busy ? null : _create,
+                icon: const Icon(Icons.link),
+                label: Text(_busy ? 'Creating…' : 'Create invite link'),
+              ),
+            ] else ..._shareActions(invite),
+            if (_feedback != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(liveRegion: true, child: Text(_feedback!, textAlign: TextAlign.center)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _shareActions(FamilyInvite invite) {
+    final text = Theme.of(context).textTheme;
+    final message = invite.message(ownerName(widget.store), widget.store.babyName);
+    return [
+      Text('Send ${invite.name} the invite', style: text.headlineMedium),
+      const SizedBox(height: 6),
+      Text('Anyone with the link can join as ${invite.relationship.toLowerCase()}, so send it only to ${invite.name}. '
+          'Expires ${DateFormat('d MMM, HH:mm').format(invite.created.add(const Duration(days: 7)))}.'),
+      const SizedBox(height: 16),
+      Container(
+        padding: const EdgeInsets.only(left: 12),
+        decoration: BoxDecoration(color: context.colors.pill, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          const Icon(Icons.link),
+          const SizedBox(width: 10),
+          Expanded(child: SelectableText(invite.link, style: text.titleSmall)),
+          IconButton(tooltip: 'Copy link', onPressed: () => _copy(invite.link), icon: const Icon(Icons.copy_outlined)),
+        ]),
+      ),
+      const SizedBox(height: 16),
+      Text(message),
+      const SizedBox(height: 20),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        for (final (label, icon, uri) in [
+          ('WhatsApp', Icons.chat_rounded, whatsappInvite(message)),
+          ('Email', Icons.email_rounded, emailInvite(message)),
+        ])
+          TextButton(
+            onPressed: () => _share(uri),
+            child: Column(children: [
+              CircleAvatar(radius: 26, backgroundColor: context.colors.selected, child: Icon(icon, color: context.colors.ink)),
+              const SizedBox(height: 8),
+              Text(label, style: text.titleSmall),
+            ]),
+          ),
+      ]),
+    ];
+  }
+}

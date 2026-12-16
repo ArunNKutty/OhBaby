@@ -2,7 +2,13 @@
 
 A baby feeding log for breastfeeding and bottles (formula or expressed breast milk). Parents can log a feed with poor signal, look back through the day, and see the week. The screens and palette come from [Baby-Feed-Tracker](https://github.com/ArunNKutty/Baby-Feed-Tracker) (`claude/baby-feeding-tracker-flutter-b7xjtc`). This repo follows the technical design: one Flutter codebase and one Go API that is the only writer of a DuckDB file.
 
-This slice is the installable web app, on-device storage, and the API behind it (Google sign-in, feeding sync, the week summary, and first-party usage events). App Store and Play builds, push reminders, and partner invites are later.
+This slice is the installable web app, on-device storage, and the API behind it (Google sign-in, feeding sync, family invitations, the week summary, and first-party usage events). App Store and Play builds and push reminders are later.
+
+## Family invitations
+
+In **Profile → Family**, the signed-in owner can create a link, copy it or share it via WhatsApp or email. The link uses the current web origin, so use a public HTTPS deployment when sharing across phones. The code stays in the URL fragment (`/#/j/…`) until the app submits it to the API. Pending links can be reopened for seven days from creation. Anyone with the link can claim it, so share it privately.
+
+The recipient signs in and confirms, or pastes the link under **Join a family**. Only the first account to accept can use the invitation. Open the shared log again from **Profile → Family**. Shared logs require a connection and stay separate from personal offline data. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
 
 ## Layout
 

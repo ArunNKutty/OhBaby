@@ -7,6 +7,7 @@ import '../data/feeding_store.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/family_card.dart';
 import 'login_screen.dart';
 
 /// "3 days old", "5 weeks old", "1 month old", "2 years old".
@@ -24,9 +25,10 @@ String ageLabel(DateTime birth, DateTime now) {
 }
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.store, this.pickPhoto});
+  const ProfileScreen({super.key, required this.store, this.pickPhoto, this.active = true});
 
   final FeedingStore store;
+  final bool active;
 
   /// Replaces the photo picker in tests.
   final Future<XFile?> Function()? pickPhoto;
@@ -232,6 +234,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onChanged: store.setThemeMode,
               ),
             ),
+            if (widget.active && store.signedIn && store.api != null) ...[
+              const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Family')),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: FamilyCard(key: ValueKey(store.babyId), store: store),
+              ),
+            ],
             const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Account')),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),

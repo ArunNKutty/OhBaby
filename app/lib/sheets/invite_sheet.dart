@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
 import '../models/family.dart';
+import '../screens/login_screen.dart';
+import '../sync/api_client.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -20,19 +23,21 @@ String ownerName(FeedingStore store) {
   return name.isEmpty ? 'A parent' : name[0].toUpperCase() + name.substring(1);
 }
 
-Future<void> showInviteSheet(BuildContext context, FeedingStore store, {FamilyInvite? invite}) =>
+Future<void> showInviteSheet(BuildContext context, FeedingStore store, {FamilyInvite? invite, InviteDraft? draft, bool retry = false}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _InviteSheet(store, invite),
+      builder: (_) => _InviteSheet(store, invite, draft, retry),
     );
 
 class _InviteSheet extends StatefulWidget {
-  const _InviteSheet(this.store, this.invite);
+  const _InviteSheet(this.store, this.invite, this.draft, this.retry);
   final FeedingStore store;
   final FamilyInvite? invite;
+  final InviteDraft? draft;
+  final bool retry;
 
   @override
   State<_InviteSheet> createState() => _InviteSheetState();
@@ -40,13 +45,23 @@ class _InviteSheet extends StatefulWidget {
 
 class _InviteSheetState extends State<_InviteSheet> {
   late FamilyInvite? _invite = widget.invite;
-  String _name = '';
-  String? _relationship;
-  bool _canEdit = true;
+  late String _name = widget.draft?.name ?? '';
+  late String? _relationship = widget.draft?.relationship;
+  late bool _canEdit = widget.draft?.canEdit ?? true;
   bool _busy = false;
   String? _feedback;
 
-  Future<void> _create() async {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.retry) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _create(allowRecovery: false);
+      });
+    }
+  }
+
+  Future<void> _create({bool allowRecovery = true}) async {
     if (_busy) return;
     if (_name.isEmpty || _relationship == null) {
       setState(() => _feedback = 'Enter their name and choose who they are.');
@@ -57,11 +72,33 @@ class _InviteSheetState extends State<_InviteSheet> {
       _busy = true;
       _feedback = null;
     });
+    final store = widget.store;
+    final draft = (name: _name, relationship: _relationship!, canEdit: _canEdit);
+    Future<FamilyInvite> send() => SyncService(store).invite(draft.name, draft.relationship, draft.canEdit);
     try {
-      final invite = await SyncService(widget.store).invite(_name, _relationship!, _canEdit);
+      FamilyInvite invite;
+      try {
+        invite = await send();
+      } on ApiException catch (e) {
+        // Only an authentication rejection guarantees the server made no invite.
+        if (e.status != 401 || !allowRecovery || !mounted) rethrow;
+        final restored = await recoverSession(context, store, SessionRecovery(store, draft: draft));
+        if (!mounted || !restored) rethrow;
+        invite = await send();
+      }
       if (mounted) setState(() => _invite = invite);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _feedback = switch (e.status) {
+          401 => 'Sign in again to create this invite. Your entries are still on this device.',
+          404 => 'Only the owner of a synced profile can invite someone.',
+          null => 'Could not reach the server. Check your connection.',
+          _ => 'Could not create the invite. Check your family list before trying again.',
+        };
+      });
     } catch (_) {
-      if (mounted) setState(() => _feedback = 'Could not create an invite. Check your connection and try again.');
+      if (mounted) setState(() => _feedback = 'Could not confirm the invite. Check your family list before trying again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -100,8 +137,9 @@ class _InviteSheetState extends State<_InviteSheet> {
               Text('Invite someone', style: text.headlineMedium),
               const SizedBox(height: 6),
               const Text("You'll get a short link to send on WhatsApp or by email."),
-              TextField(
-                autofocus: true,
+              TextFormField(
+                initialValue: widget.draft?.name,
+                autofocus: !widget.retry,
                 enabled: !_busy,
                 textCapitalization: TextCapitalization.words,
                 maxLength: 80,

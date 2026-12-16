@@ -2,19 +2,30 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../auth/session_recovery.dart';
 import '../auth/sign_in_flow.dart';
 import '../data/feeding_store.dart';
+import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
 import 'main_shell.dart';
 
+Future<bool> recoverSession(BuildContext context, FeedingStore store, SessionRecovery recovery, {bool returning = false}) async {
+  final restored = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(builder: (_) => LoginScreen(store: store, recovery: recovery, returning: returning)),
+  );
+  return restored == true && recovery.matches(store) && !store.needsSignIn;
+}
+
 /// Sign up or log in. Google sign-in creates the account the first time.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.store});
+  const LoginScreen({super.key, required this.store, this.recovery, this.returning = false});
 
   final FeedingStore store;
+  final SessionRecovery? recovery;
+  final bool returning;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -39,7 +50,9 @@ class _LoginScreenState extends State<LoginScreen> {
       throw ApiException('The server is not configured in this build.');
     }
     final status = await api.firebaseStatus();
-    if (status.configured) unawaited(_finishRedirect(status));
+    if (mounted && status.configured && (widget.recovery == null || widget.returning)) {
+      unawaited(_finishRedirect(status));
+    }
     return status;
   }
 
@@ -48,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _finishRedirect(FirebaseAuthStatus status) async {
     setState(() => _signingIn = true);
     try {
-      if (await completeRedirectSignIn(store, status)) _openLog();
+      if (await completeRedirectSignIn(store, status, recovery: widget.recovery)) _openLog();
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -60,6 +73,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _openLog() {
     if (!mounted) return;
+    if (widget.recovery != null) {
+      Navigator.pop(context, true);
+      return;
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(builder: (_) => MainShell(store: store)),
     );
@@ -78,14 +95,19 @@ class _LoginScreenState extends State<LoginScreen> {
       _signingIn = true;
       _error = null;
     });
+    final recovery = widget.recovery;
+    final redirect = recovery != null && displayMode() == 'standalone';
     try {
+      if (redirect) saveRecovery(recovery.encode());
       // False means the page is on its way to Google; it signs in on return.
-      if (!await signInWithGoogle(store, status)) return;
+      if (!await signInWithGoogle(store, status, recovery: recovery)) return;
       _openLog();
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (redirect) takeRecovery();
+      if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      setState(() => _error = 'Google sign-in did not finish. Please try again.');
+      if (redirect) takeRecovery();
+      if (mounted) setState(() => _error = 'Google sign-in did not finish. Please try again.');
     } finally {
       if (mounted) setState(() => _signingIn = false);
     }
@@ -107,13 +129,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Center(child: BabyAvatar(size: 104)),
                 const SizedBox(height: 20),
                 Text(
-                  'Welcome to ${AppLogo.name}',
+                  widget.recovery == null ? 'Welcome to ${AppLogo.name}' : 'Sign in again',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Sign up or log in to keep everything you log safe in your account, on any phone.',
+                  widget.recovery == null
+                      ? 'Sign up or log in to keep everything you log safe in your account, on any phone.'
+                      : 'Your session expired. Continue as ${store.userEmail} to resume syncing. Your entries are still on this device.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: c.muted, fontSize: 16, height: 1.4),
                 ),
@@ -161,11 +185,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             label: const Text('Continue with Google'),
                           ),
                           const SizedBox(height: 12),
-                          Text(
-                            'New here? This creates your account.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: c.muted),
-                          ),
+                          if (widget.recovery == null)
+                            Text('New here? This creates your account.', textAlign: TextAlign.center, style: TextStyle(color: c.muted))
+                          else if (widget.recovery!.draft != null)
+                            const Text('Your invite will be retried after sign-in.', textAlign: TextAlign.center),
                           if (_error != null) ...[
                             const SizedBox(height: 12),
                             Text(_error!, textAlign: TextAlign.center),
@@ -175,6 +198,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     },
                   ),
                 ),
+                if (widget.recovery != null)
+                  TextButton(onPressed: _signingIn ? null : () => Navigator.pop(context, false), child: const Text('Not now')),
               ],
             ),
           ),

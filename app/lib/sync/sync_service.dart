@@ -52,7 +52,7 @@ class SyncService {
 
   Future<void> syncNow() async {
     final api = store.api;
-    if (api == null || !store.signedIn || _running) return;
+    if (api == null || !store.signedIn || store.needsSignIn || _running) return;
     _running = true;
     store.setSyncing(true);
     try {
@@ -65,6 +65,7 @@ class SyncService {
       store.setSyncResult(at: DateTime.now());
     } on ApiException catch (e) {
       store.track('sync_failed', {'reason': _reason(e)});
+      if (store.needsSignIn) return;
       store.setSyncResult(
         error: "Couldn't sync just now. Everything is still saved on this device.",
       );
@@ -95,14 +96,6 @@ class SyncService {
     return 'network';
   }
 
-  Future<String> _token(ApiClient api) async {
-    final access = store.accessToken;
-    if (access == null || access.isEmpty) {
-      throw ApiException('Sign in again to sync.', status: 401);
-    }
-    return access;
-  }
-
   Future<http.Response> _authed(
     ApiClient api,
     String method,
@@ -130,17 +123,33 @@ class SyncService {
       return res;
     }
 
-    final token = await _token(api);
+    var token = store.accessToken;
+    if (store.needsSignIn || token == null || token.isEmpty) {
+      throw ApiException('Sign in again to sync.', status: 401);
+    }
     try {
+      try {
+        return await once(token);
+      } on ApiException catch (e) {
+        checkStillSignedIn();
+        final refresh = store.refreshToken;
+        if (e.status != 401 || refresh == null || store.needsSignIn) rethrow;
+        if (token == store.accessToken) {
+          final session = await api.refresh(refresh);
+          checkStillSignedIn();
+          if (token == store.accessToken) {
+            await store.updateAccessToken(session.accessToken, session.refreshToken);
+          }
+        }
+      }
+      checkStillSignedIn();
+      token = store.accessToken!;
       return await once(token);
     } on ApiException catch (e) {
-      checkStillSignedIn();
-      if (e.status != 401 || store.refreshToken == null) rethrow;
-      if (token != store.accessToken) return once(await _token(api));
-      final session = await api.refresh(store.refreshToken!);
-      checkStillSignedIn();
-      await store.updateAccessToken(session.accessToken, session.refreshToken);
-      return once(session.accessToken);
+      if (e.status == 401 && store.babyId == baby && store.accessToken == token) {
+        store.requireSignIn();
+      }
+      rethrow;
     }
   }
 

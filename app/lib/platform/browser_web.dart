@@ -2,6 +2,18 @@ import 'package:web/web.dart' as web;
 
 String? _pendingInvite;
 
+void saveRecovery(String value) => web.window.sessionStorage.setItem('signInRecovery', value);
+
+String? takeRecovery() {
+  try {
+    final value = web.window.sessionStorage.getItem('signInRecovery');
+    web.window.sessionStorage.removeItem('signInRecovery');
+    return value;
+  } catch (_) {
+    return null;
+  }
+}
+
 // Capture before Flutter takes over hash routing. Session storage carries the
 // invitation across a Google redirect. Some browsers block storage entirely.
 void captureInvite() {

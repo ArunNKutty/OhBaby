@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../auth/firebase_sign_in.dart';
+import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
@@ -39,6 +40,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   String? _error;
+  int _familyRevision = 0;
 
   FeedingStore get store => widget.store;
 
@@ -110,7 +112,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Log out?'),
-        content: const Text("Everything you've logged is saved to your account. This phone forgets it until you sign in again."),
+        content: const Text('This phone will clear its local log. You can sign in again to load your synced entries.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Log out')),
@@ -119,6 +121,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (confirmed != true) return;
     await store.performSync?.call();
+    if (!mounted) return;
+    if (store.outbox.isNotEmpty || store.babyDirty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sync your unsaved changes before logging out.')));
+      return;
+    }
     try {
       await signOutFirebase();
     } catch (_) {}
@@ -238,7 +245,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Family')),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: FamilyCard(key: ValueKey(store.babyId), store: store),
+                child: FamilyCard(key: ValueKey((store.babyId, _familyRevision)), store: store),
               ),
             ],
             const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Account')),
@@ -248,23 +255,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Signed in', style: textTheme.titleLarge),
+                    Text(store.needsSignIn ? 'Session expired' : 'Signed in', style: textTheme.titleLarge),
                     const SizedBox(height: 6),
                     Text(
-                      store.userEmail == null || store.userEmail!.isEmpty
+                      store.needsSignIn
+                          ? 'Your entries are still on this device. Sign in as ${store.userEmail} to resume syncing.'
+                          : store.userEmail == null || store.userEmail!.isEmpty
                           ? "Everything you log is saved to your account."
                           : 'Everything you log is saved to ${store.userEmail}.',
                       style: textTheme.bodyMedium?.copyWith(fontSize: 15),
                     ),
-                    if (store.syncError != null) ...[
+                    if (!store.needsSignIn && store.syncError != null) ...[
                       const SizedBox(height: 8),
                       Text(store.syncError!, style: TextStyle(color: c.ink)),
                     ],
                     if (store.syncing) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
                     const SizedBox(height: 18),
-                    FilledButton(onPressed: _signOut, child: const Text('Log out')),
-                    const SizedBox(height: 4),
-                    TextButton(onPressed: _delete, child: const Text('Delete account')),
+                    if (store.needsSignIn)
+                      FilledButton(
+                        onPressed: () async {
+                          final restored = await recoverSession(context, store, SessionRecovery(store));
+                          if (restored && mounted) setState(() => _familyRevision++);
+                        },
+                        child: const Text('Sign in again'),
+                      )
+                    else ...[
+                      FilledButton(onPressed: _signOut, child: const Text('Log out')),
+                      const SizedBox(height: 4),
+                      TextButton(onPressed: _delete, child: const Text('Delete account')),
+                    ],
                   ],
                 ),
               ),

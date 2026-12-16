@@ -75,6 +75,9 @@ class _FamilyCardState extends State<FamilyCard> {
         FutureBuilder<Family>(
           future: _family,
           builder: (context, snapshot) {
+            if (store.needsSignIn) {
+              return const Text('Sign in again under Account to load your family.');
+            }
             if (snapshot.hasError) {
               return TextButton(onPressed: _reload, child: const Text('Could not load family. Retry'));
             }

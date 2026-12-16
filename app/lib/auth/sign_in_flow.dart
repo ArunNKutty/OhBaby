@@ -1,25 +1,26 @@
 import '../data/feeding_store.dart';
 import '../sync/api_client.dart';
 import 'firebase_sign_in.dart';
+import 'session_recovery.dart';
 
 /// Signs in with Google and starts this device's session. The first sign-in
 /// creates the account on the server, so this is both sign up and log in.
 /// Returns false when the page is leaving for Google's sign-in page instead;
 /// [completeRedirectSignIn] finishes that when the app loads again.
-Future<bool> signInWithGoogle(FeedingStore store, FirebaseAuthStatus status) async {
+Future<bool> signInWithGoogle(FeedingStore store, FirebaseAuthStatus status, {SessionRecovery? recovery}) async {
   final web = _web(store, status);
   store.track('sign_in_started');
   final idToken = await signInWithGoogleFirebase(web);
   if (idToken == null) return false;
-  await _startSession(store, idToken);
+  await startSession(store, idToken, recovery: recovery);
   return true;
 }
 
 /// Finishes a redirect sign-in that just came back. Returns false if there was none.
-Future<bool> completeRedirectSignIn(FeedingStore store, FirebaseAuthStatus status) async {
+Future<bool> completeRedirectSignIn(FeedingStore store, FirebaseAuthStatus status, {SessionRecovery? recovery}) async {
   final idToken = await completeGoogleRedirect(_web(store, status));
   if (idToken == null) return false;
-  await _startSession(store, idToken);
+  await startSession(store, idToken, recovery: recovery);
   return true;
 }
 
@@ -31,8 +32,12 @@ FirebaseWebConfig _web(FeedingStore store, FirebaseAuthStatus status) {
   return web;
 }
 
-Future<void> _startSession(FeedingStore store, String idToken) async {
+Future<void> startSession(FeedingStore store, String idToken, {SessionRecovery? recovery}) async {
   final session = await store.api!.exchangeFirebase(idToken);
+  // Check the server's account ID before writing credentials or syncing local edits.
+  if (recovery != null && (!recovery.matches(store) || recovery.user != session.userId)) {
+    throw ApiException('Choose the same Google account (${store.userEmail}) to sync this log. Your entries are still on this device.');
+  }
   await store.rememberSession(
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,

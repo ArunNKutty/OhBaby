@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
 import '../models/trends.dart';
 import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
+import '../sheets/invite_sheet.dart';
 import '../theme.dart';
 import 'calendar_screen.dart';
+import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'shared_log_screen.dart';
 import 'today_screen.dart';
@@ -30,10 +33,27 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    final recovery = SessionRecovery.restore(widget.store, takeRecovery());
+    if (recovery != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _resumeRecovery(recovery));
+      return;
+    }
     final invite = takeInvite();
     if (invite != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _confirmInvite(invite));
     }
+  }
+
+  Future<void> _resumeRecovery(SessionRecovery recovery) async {
+    if (!mounted) return;
+    final store = widget.store;
+    store.requireSignIn();
+    final restored = await recoverSession(context, store, recovery, returning: true);
+    if (!mounted || !recovery.matches(store)) return;
+    if (recovery.draft != null) {
+      await showInviteSheet(context, store, draft: recovery.draft, retry: restored);
+    }
+    if (mounted) setState(() => _tab = 3);
   }
 
   Future<void> _confirmInvite(String invite) async {

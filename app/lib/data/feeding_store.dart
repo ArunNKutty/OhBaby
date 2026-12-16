@@ -38,6 +38,7 @@ class FeedingStore extends ChangeNotifier {
   String? syncError;
   DateTime? lastSyncedAt;
   bool syncing = false;
+  bool _needsSignIn = false;
   bool analyticsEnabled = false;
   ApiClient? api;
   Future<void> Function()? performSync;
@@ -53,6 +54,8 @@ class FeedingStore extends ChangeNotifier {
   String get babyId => _babyId;
   Uint8List? get babyPhoto => _babyPhoto;
   bool get signedIn => (_meta['access_token'] ?? '').isNotEmpty;
+  bool get needsSignIn => _needsSignIn;
+  String? get userId => _meta['user_id'];
   String? get userEmail => _meta['user_email'];
   String? get accessToken => _meta['access_token'];
   String? get refreshToken => _meta['refresh_token'];
@@ -368,6 +371,13 @@ class FeedingStore extends ChangeNotifier {
     await _putMeta('analytics_queue', jsonEncode(_events));
   }
 
+  // Keep the account and its outbox attached while Google sign-in is renewed.
+  void requireSignIn() {
+    if (!signedIn || _needsSignIn) return;
+    _needsSignIn = true;
+    notifyListeners();
+  }
+
   Future<void> rememberSession({
     required String accessToken,
     required String refreshToken,
@@ -378,6 +388,8 @@ class FeedingStore extends ChangeNotifier {
     await _putMeta('refresh_token', refreshToken);
     await _putMeta('user_id', userId);
     await _putMeta('user_email', email);
+    _needsSignIn = false;
+    syncError = null;
     notifyListeners();
   }
 
@@ -436,6 +448,7 @@ class FeedingStore extends ChangeNotifier {
     final appearance = _meta['appearance'];
     // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
+    _needsSignIn = false;
     _meta.clear();
     await _repo.wipe();
     _entries.clear();

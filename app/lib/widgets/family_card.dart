@@ -32,6 +32,30 @@ class _FamilyCardState extends State<FamilyCard> {
     if (mounted) _reload();
   }
 
+  Future<void> _revoke(FamilyInvite invite) async {
+    final action = invite.code == null ? 'Remove access' : 'Cancel invite';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$action for ${invite.name}?'),
+        content: const Text('The link will stop working and anyone who used it will lose access. '
+            'To change permissions, send a new invite afterwards.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await SyncService(store).revokeInvite(invite.id);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not confirm removal. Check the family list and retry.')));
+    }
+    if (mounted) _reload();
+  }
+
   Future<void> _join() async {
     final text = await askText(context, title: 'Join a family', initial: '', hint: 'Paste the invite link', done: 'Join', maxLength: 512);
     if (text == null || !mounted) return;
@@ -62,7 +86,12 @@ class _FamilyCardState extends State<FamilyCard> {
                   invite.name,
                   '${invite.relationship} · ${permissions[invite.canEdit]}',
                   invite.code == null ? 'Joined' : 'Invited ${DateFormat('d MMM').format(invite.created)}',
-                  onTap: invite.code == null ? null : () => _invite(invite),
+                  onTap: invite.code == null ? () => _revoke(invite) : () => _invite(invite),
+                  trailing: IconButton(
+                    tooltip: invite.code == null ? 'Remove access' : 'Cancel invite',
+                    icon: const Icon(Icons.person_remove_outlined, size: 20),
+                    onPressed: () => _revoke(invite),
+                  ),
                 ),
               for (final log in family.shared)
                 _person(log.name, permissions[log.canEdit]!, 'Shared log', onTap: () => openSharedLog(context, store, log)),
@@ -76,7 +105,7 @@ class _FamilyCardState extends State<FamilyCard> {
     );
   }
 
-  Widget _person(String name, String detail, String badge, {VoidCallback? onTap}) {
+  Widget _person(String name, String detail, String badge, {VoidCallback? onTap, Widget? trailing}) {
     final c = context.colors;
     final text = Theme.of(context).textTheme;
     return Column(children: [
@@ -99,7 +128,7 @@ class _FamilyCardState extends State<FamilyCard> {
               decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(6)),
               child: Text(badge, style: text.bodySmall),
             ),
-            if (onTap != null) const Icon(Icons.chevron_right, size: 18),
+            if (trailing != null) trailing else if (onTap != null) const Icon(Icons.chevron_right, size: 18),
           ]),
         ),
       ),

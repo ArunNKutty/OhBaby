@@ -8,6 +8,7 @@ import (
 )
 
 type Invite struct {
+	ID           string    `json:"id"`
 	Code         string    `json:"code,omitempty"`
 	Name         string    `json:"name"`
 	Relationship string    `json:"relationship"`
@@ -40,11 +41,24 @@ func (s *Store) CreateInvite(ctx context.Context, user, baby string, invite Invi
 		INSERT INTO family_invites (code, baby_id, name, relationship, can_edit)
 		SELECT ?, baby_id, ?, ?, ? FROM memberships
 		WHERE user_id = ? AND baby_id = ? AND role = 'owner'
-		RETURNING created_at`, invite.Code, invite.Name, invite.Relationship, invite.CanEdit, user, baby).Scan(&invite.CreatedAt)
+		RETURNING id::VARCHAR, created_at`, invite.Code, invite.Name, invite.Relationship, invite.CanEdit, user, baby).
+		Scan(&invite.ID, &invite.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invite{}, ErrNotFound
 	}
 	return invite, err
+}
+
+func (s *Store) RevokeInvite(ctx context.Context, user, baby, id string) error {
+	var removed string
+	err := s.db.QueryRowContext(ctx, `
+		DELETE FROM family_invites WHERE id = ? AND baby_id = ?
+		AND baby_id IN (SELECT baby_id FROM memberships WHERE user_id = ? AND role = 'owner')
+		RETURNING id::VARCHAR`, id, baby, user).Scan(&removed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }
 
 func (s *Store) Family(ctx context.Context, user, baby string) ([]Invite, []SharedLog, error) {
@@ -56,7 +70,7 @@ func (s *Store) Family(ctx context.Context, user, baby string) ([]Invite, []Shar
 		return nil, nil, ErrNotFound
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT IF(accepted_by IS NULL, code, ''), name, relationship, can_edit, created_at
+		SELECT id::VARCHAR, IF(accepted_by IS NULL, code, ''), name, relationship, can_edit, created_at
 		FROM family_invites WHERE baby_id = ? AND
 			(accepted_by IS NOT NULL OR created_at > now() - INTERVAL '7 days')
 		ORDER BY created_at`, baby)
@@ -67,7 +81,7 @@ func (s *Store) Family(ctx context.Context, user, baby string) ([]Invite, []Shar
 	invites := []Invite{}
 	for rows.Next() {
 		var i Invite
-		if err := rows.Scan(&i.Code, &i.Name, &i.Relationship, &i.CanEdit, &i.CreatedAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.Code, &i.Name, &i.Relationship, &i.CanEdit, &i.CreatedAt); err != nil {
 			return nil, nil, err
 		}
 		invites = append(invites, i)

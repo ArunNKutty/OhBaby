@@ -53,7 +53,14 @@ class _SharedLogScreenState extends State<_SharedLogScreen> {
     try {
       await SyncService(widget.account).syncShared(_log);
       _error = null;
-    } catch (_) {
+    } catch (e) {
+      if (e is ApiException && e.status == 404) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This log is no longer shared with you.')));
+          Navigator.pop(context);
+        }
+        return;
+      }
       _error = _log.outbox.isEmpty ? 'Could not load this log.' : 'Not saved. Retry before leaving or your edits will be lost.';
     } finally {
       if (mounted) setState(() => _busy = false);

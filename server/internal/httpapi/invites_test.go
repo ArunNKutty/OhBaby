@@ -34,7 +34,7 @@ func TestFamilyInvite(t *testing.T) {
 	for _, bad := range []string{`{}`, strings.Replace(body, "Nisha", "", 1), strings.Replace(body, "Nanny", "Owner", 1)} {
 		call("POST", invites, owner, bad, 400)
 	}
-	create := func(payload string) string {
+	create := func(payload string) (string, string) {
 		res := call("POST", invites, owner, payload, 200)
 		var invite store.Invite
 		if json.Unmarshal([]byte(res), &invite) != nil || len(invite.Code) != 22 || invite.Name != "Nisha" {
@@ -43,10 +43,14 @@ func TestFamilyInvite(t *testing.T) {
 		if !strings.Contains(call("GET", invites, owner, "", 200), invite.Code) {
 			t.Fatal("pending invitation missing")
 		}
-		return fmt.Sprintf(`{"code":%q}`, invite.Code)
+		return fmt.Sprintf(`{"code":%q}`, invite.Code), invites + "/" + invite.ID
 	}
-	readOnly := create(body)
-	edit := create(strings.Replace(body, "false", "true", 1))
+	cancelled, cancel := create(body)
+	call("DELETE", cancel, viewer, "", 404)
+	call("DELETE", cancel, owner, "", 200)
+	call("POST", accept, viewer, cancelled, 404)
+	readOnly, remove := create(body)
+	edit, _ := create(strings.Replace(body, "false", "true", 1))
 	call("POST", accept, owner, readOnly, 404)
 	call("POST", accept, "", readOnly, 401)
 	call("POST", accept, viewer, readOnly, 200)
@@ -70,6 +74,13 @@ func TestFamilyInvite(t *testing.T) {
 	call("DELETE", entry, editor, "", 404)
 	call("POST", invites, editor, body, 404)
 	call("PATCH", path, editor, `{"name":"Renamed"}`, 404)
+	call("DELETE", remove, editor, "", 404)
+	call("DELETE", remove, owner, "", 200)
+	call("GET", path+"/entries", viewer, "", 404)
+	call("POST", accept, viewer, readOnly, 404)
+	upgraded, _ := create(strings.Replace(body, "false", "true", 1))
+	call("POST", accept, viewer, upgraded, 200)
+	call("PUT", entry, viewer, feed, 200)
 	call("DELETE", "/v1/me", owner, "", 204)
 	call("GET", path+"/entries", viewer, "", 404)
 	call("POST", accept, editor, edit, 404)

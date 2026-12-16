@@ -5,12 +5,14 @@ const permissions = {true: 'Can add and edit', false: 'View only'};
 
 class FamilyInvite {
   FamilyInvite.fromJson(Map<String, dynamic> json)
-      : code = json['code'] as String?,
+      : id = json['id'] as String,
+        code = json['code'] as String?,
         name = json['name'] as String,
         relationship = json['relationship'] as String,
         canEdit = json['can_edit'] as bool,
         created = DateTime.parse(json['created_at'] as String).toLocal();
 
+  final String id;
   final String? code;
   final String name;
   final String relationship;

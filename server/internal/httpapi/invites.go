@@ -48,6 +48,17 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	inviteResponse(w, invite, err)
 }
 
+func (s *Server) revokeInvite(w http.ResponseWriter, r *http.Request) {
+	user, _ := s.userID(r)
+	baby, id := r.PathValue("id"), r.PathValue("inviteId")
+	if !validUUID(baby) || !validUUID(id) {
+		writeJSON(w, 400, map[string]string{"error": "invalid_id"})
+		return
+	}
+	err := s.store.RevokeInvite(r.Context(), user, baby, id)
+	inviteResponse(w, map[string]bool{"removed": true}, err)
+}
+
 func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code string `json:"code"`

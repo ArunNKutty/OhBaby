@@ -1,4 +1,5 @@
 CREATE TABLE IF NOT EXISTS family_invites (
+    id UUID UNIQUE NOT NULL DEFAULT uuid(),
     code VARCHAR PRIMARY KEY,
     baby_id UUID NOT NULL,
     name VARCHAR NOT NULL,

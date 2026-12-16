@@ -33,6 +33,10 @@ class SyncService {
     return FamilyInvite.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  Future<void> revokeInvite(String id) async {
+    await _authed(store.api!, 'DELETE', '/v1/babies/${store.babyId}/invites/$id');
+  }
+
   Future<SharedLog> acceptInvite(String code) async {
     final res = await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
     return SharedLog.fromJson(jsonDecode(res.body) as Map<String, dynamic>);

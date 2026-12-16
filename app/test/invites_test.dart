@@ -18,6 +18,7 @@ import 'helpers.dart';
 
 const code = 'AbC-0123456789_xyzABCD';
 const invite = {
+  'id': 'invite-1',
   'name': 'Nisha',
   'relationship': 'Nanny',
   'can_edit': false,
@@ -103,6 +104,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Send Nisha the invite'), findsOneWidget);
     expect(posts, 1);
+  });
+
+  testWidgets('owner can confirm removal of a joined member', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    String? removed;
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.method == 'DELETE') {
+        removed = req.url.path;
+        return json({'removed': true});
+      }
+      return json({
+        'invites': [if (removed == null) {...invite}..remove('code')],
+        'shared': [],
+      });
+    }));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: FamilyCard(store: store))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove access'));
+    await tester.pumpAndSettle();
+    expect(removed, isNull);
+    await tester.tap(find.text('Remove access'));
+    await tester.pumpAndSettle();
+    expect(removed, '/v1/babies/${store.babyId}/invites/invite-1');
+    expect(find.text('Nisha'), findsNothing);
   });
 
   testWidgets('accepting a view-only invite leaves personal entries and edits alone', (tester) async {

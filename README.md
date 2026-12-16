@@ -10,6 +10,8 @@ In **Profile → Family**, the signed-in owner can create a link, copy it or sha
 
 The recipient signs in and confirms, or pastes the link under **Join a family**. Only the first account to accept can use the invitation. Open the shared log again from **Profile → Family**. Shared logs require a connection and stay separate from personal offline data. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
 
+Use the remove icon beside a name to cancel a pending invite or revoke access. To change a member's permissions, remove their access and invite them again. Revocation blocks subsequent requests; it cannot recall data already viewed.
+
 ## Layout
 
 ```

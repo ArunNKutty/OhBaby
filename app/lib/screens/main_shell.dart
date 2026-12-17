@@ -33,8 +33,10 @@ class _MainShellState extends State<MainShell> {
   int _tab = 0;
   bool _restoring = false;
   SharedLog? _team;
+  bool _teamDirty = false;
+  bool _restoreFailed = false;
   late final StreamSubscription<void> _arrivals;
-  late final void Function(SharedLog log) _showTeam;
+  late final bool Function(SharedLog log) _showTeam;
 
   /// The day shown on Today. Trends sets it when a day is tapped.
   late final _day = ValueNotifier<DateTime>(dateOnly(widget.store.now()));
@@ -44,15 +46,26 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     final store = widget.store;
     _showTeam = (log) {
-      if (!mounted) return;
+      if (!mounted) return false;
+      if (_teamDirty && _team?.id != log.id) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or discard the unsaved entry first.')));
+        return false;
+      }
+      store.selectSharedLog(log.id);
       setState(() {
         _team = log;
         _restoring = false;
         _tab = 0;
       });
+      return true;
     };
     store.onOpenTeam = _showTeam;
     _arrivals = inviteArrivals.listen((_) {
+      if (_teamDirty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or discard the unsaved entry first.')));
+        return;
+      }
       final invite = takeInvite();
       if (invite == null || !mounted || !store.signedIn) return;
       if (_restoring || _team != null) {
@@ -83,6 +96,7 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _loadSharedLogs() async {
     final store = widget.store;
+    var failed = false;
     try {
       final family = await SyncService(store).family();
       if (!mounted || !_restoring) return;
@@ -93,13 +107,22 @@ class _MainShellState extends State<MainShell> {
         store.selectSharedLog(null);
       }
     } catch (_) {
-      if (mounted && _restoring) {
-        store.selectSharedLog(null);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open the family’s log. Try Profile → Family.')));
-      }
+      failed = true;
     } finally {
-      if (mounted && _restoring) setState(() => _restoring = false);
+      if (!mounted || !_restoring) return;
+      setState(() {
+        _restoreFailed = failed;
+        if (!failed) _restoring = false;
+      });
     }
+  }
+
+  void _continueInvite() {
+    if (_teamDirty || pendingInvite == null || !mounted) return;
+    final invite = takeInvite();
+    if (invite == null) return;
+    setState(() => _team = null);
+    _handleInvite(invite);
   }
 
   Future<void> _resumeRecovery(SessionRecovery recovery) async {
@@ -170,10 +193,14 @@ class _MainShellState extends State<MainShell> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const CircularProgressIndicator(),
             const SizedBox(height: 16),
-            const Text('Opening the family’s log…'),
+            Text(_restoreFailed ? 'Could not open the family’s log.' : 'Opening the family’s log…'),
+            if (_restoreFailed) TextButton(onPressed: _loadSharedLogs, child: const Text('Retry')),
             TextButton(
               onPressed: () {
-                setState(() => _restoring = false);
+                setState(() {
+                  _restoring = false;
+                  _restoreFailed = false;
+                });
                 widget.store.selectSharedLog(null);
               },
               child: const Text('Switch to personal log'),
@@ -199,11 +226,24 @@ class _MainShellState extends State<MainShell> {
                   _team == null
                       ? TodayScreen(store: widget.store, day: _day, onOpenCalendar: () => setState(() => _tab = 2))
                       : SharedLogScreen(
+                          key: ValueKey(_team!.id),
                           widget.store,
                           _team!,
+                          onDirty: (dirty) {
+                            _teamDirty = dirty;
+                            if (!dirty) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) _continueInvite();
+                              });
+                            }
+                          },
                           onClose: () {
                             widget.store.selectSharedLog(null);
+                            _teamDirty = false;
                             setState(() => _team = null);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _continueInvite();
+                            });
                           },
                         ),
                   TrendsScreen(store: widget.store, onOpenDay: _openDay),

@@ -393,6 +393,115 @@ void main() {
     expect(store.entries.single.amountMl, 120);
   });
 
+  testWidgets('opening a second family baby saves on that baby', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    store.selectSharedLog('bea');
+    final writes = <String>[];
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.method == 'PUT') {
+        writes.add(req.url.path);
+        return json({});
+      }
+      if (req.url.path.endsWith('/invites')) {
+        return json({
+          'invites': [],
+          'shared': [
+            {'id': 'bea', 'name': 'Bea', 'can_edit': true},
+            {'id': 'sam', 'name': 'Sam', 'can_edit': true},
+          ],
+        });
+      }
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.text('Bea'), findsOneWidget);
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sam'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sam'), findsOneWidget);
+    for (final label in ['Add an entry', 'Bottle feeding']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(writes.single, startsWith('/v1/babies/sam/entries/'));
+  });
+
+  testWidgets('a failed reload keeps the family baby selected', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    store.selectSharedLog('bea');
+    var down = true;
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.url.path.endsWith('/invites')) {
+        if (down) return http.Response('down', 500);
+        return json({
+          'invites': [],
+          'shared': [
+            {'id': 'bea', 'name': 'Bea', 'can_edit': true},
+          ],
+        });
+      }
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Add an entry'), findsNothing);
+    expect(store.activeSharedId, 'bea');
+    down = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bea'), findsOneWidget);
+    expect(store.activeSharedId, 'bea');
+  });
+
+  testWidgets('an invite link does not drop an unsaved family entry', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    store.selectSharedLog('bea');
+    var saves = 0;
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.method == 'PUT') {
+        saves++;
+        return http.Response('no', 503);
+      }
+      if (req.url.path.endsWith('/invites')) {
+        return json({
+          'invites': [],
+          'shared': [
+            {'id': 'bea', 'name': 'Bea', 'can_edit': true},
+          ],
+        });
+      }
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+    for (final label in ['Add an entry', 'Bottle feeding']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not saved'), findsOneWidget);
+    handleHashChange(Uri.parse('https://example.org/#/j/$code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join a family?'), findsNothing);
+    expect(find.textContaining('Not saved'), findsOneWidget);
+    expect(saves, 1);
+    expect(pendingInvite, '/j/$code');
+  });
+
   test('two family calls share a single session refresh', () async {
     final store = await newStore();
     var refreshes = 0;

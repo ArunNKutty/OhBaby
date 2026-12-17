@@ -53,12 +53,15 @@ Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog l
 }
 
 class SharedLogScreen extends StatefulWidget {
-  const SharedLogScreen(this.account, this.log, {super.key, this.onClose});
+  const SharedLogScreen(this.account, this.log, {super.key, this.onClose, this.onDirty});
   final FeedingStore account;
   final SharedLog log;
 
   /// Leaves the family's entries and shows the log stored on this phone.
   final VoidCallback? onClose;
+
+  /// True while an entry is saved on this screen and not yet on the server.
+  final ValueChanged<bool>? onDirty;
 
   @override
   State<SharedLogScreen> createState() => _SharedLogScreenState();
@@ -92,6 +95,7 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
       }
       _error = _log.outbox.isEmpty ? 'Could not load this log.' : 'Not saved. Retry before leaving or your edits will be lost.';
     } finally {
+      widget.onDirty?.call(_log.outbox.isNotEmpty);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -102,7 +106,10 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
     } else {
       await openEntrySheet(context, _log, entry.type, existing: entry);
     }
-    if (_log.outbox.isNotEmpty) await _sync();
+    if (_log.outbox.isNotEmpty) {
+      widget.onDirty?.call(true);
+      await _sync();
+    }
   }
 
   void _close() {

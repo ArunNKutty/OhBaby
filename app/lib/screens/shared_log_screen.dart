@@ -1,19 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
 import '../models/family.dart';
+import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../sync/api_client.dart';
 import '../sync/sync_service.dart';
 import '../widgets/timeline.dart';
+import 'login_screen.dart';
 
 Future<void> joinFamily(BuildContext context, FeedingStore store, String input) async {
   try {
     final code = inviteCode(input);
     if (code == null) throw ApiException('Invalid link', status: 400);
-    final log = await SyncService(store).acceptInvite(code);
+    final sync = SyncService(store);
+    SharedLog log;
+    try {
+      log = await sync.acceptInvite(code);
+    } on ApiException catch (e) {
+      if (e.status != 401 || !context.mounted) rethrow;
+      // A standalone sign-in redirects away from this page.
+      saveInvite(code);
+      try {
+        if (!await recoverSession(context, store, SessionRecovery(store)) || !context.mounted) return;
+      } finally {
+        takeInvite();
+      }
+      log = await sync.acceptInvite(code);
+    }
     if (context.mounted) await openSharedLog(context, store, log);
   } on ApiException catch (e) {
     if (!context.mounted) return;
@@ -24,8 +41,12 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
   }
 }
 
-Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog log) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _SharedLogScreen(store, log)));
+Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog log) async {
+  final page = Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _SharedLogScreen(store, log)));
+  await store.selectSharedLog(log.id);
+  await page;
+  if (store.activeSharedId == log.id) await store.selectSharedLog(null);
+}
 
 class _SharedLogScreen extends StatefulWidget {
   const _SharedLogScreen(this.account, this.log);
@@ -56,6 +77,7 @@ class _SharedLogScreenState extends State<_SharedLogScreen> {
     } catch (e) {
       if (e is ApiException && e.status == 404) {
         if (mounted) {
+          widget.account.setSharedLogs(widget.account.sharedLogs.where((log) => log.id != widget.log.id).toList());
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This log is no longer shared with you.')));
           Navigator.pop(context);
         }

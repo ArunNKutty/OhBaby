@@ -8,9 +8,11 @@ String? takeRecovery() {
   return value;
 }
 
-void captureInvite() {}
+String? _invite;
 
-String? takeInvite() => null;
+String? readInvite() => _invite;
+
+void writeInvite(String? invite) => _invite = invite;
 
 void redirectBrowser(String url) {}
 

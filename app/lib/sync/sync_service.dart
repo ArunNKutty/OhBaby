@@ -18,9 +18,11 @@ class SyncService {
   Future<Family> family() async {
     final res = await _authed(store.api!, 'GET', '/v1/babies/${store.babyId}/invites');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final shared = (data['shared'] as List).cast<Map<String, dynamic>>().map(SharedLog.fromJson).toList();
+    store.setSharedLogs(shared);
     return (
       invites: (data['invites'] as List).cast<Map<String, dynamic>>().map(FamilyInvite.fromJson).toList(),
-      shared: (data['shared'] as List).cast<Map<String, dynamic>>().map(SharedLog.fromJson).toList(),
+      shared: shared,
     );
   }
 
@@ -39,7 +41,9 @@ class SyncService {
 
   Future<SharedLog> acceptInvite(String code) async {
     final res = await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
-    return SharedLog.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    final joined = SharedLog.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    store.setSharedLogs([joined, ...store.sharedLogs.where((log) => log.id != joined.id)]);
+    return joined;
   }
 
   // Authenticate with the signed-in account, but keep shared edits and the

@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
+import '../models/family.dart';
 import '../models/trends.dart';
 import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../sheets/invite_sheet.dart';
+import '../sync/sync_service.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
 import 'calendar_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
@@ -26,6 +29,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _tab = 0;
+  bool _restoring = false;
 
   /// The day shown on Today. Trends sets it when a day is tapped.
   late final _day = ValueNotifier<DateTime>(dateOnly(widget.store.now()));
@@ -33,14 +37,41 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
-    final recovery = SessionRecovery.restore(widget.store, takeRecovery());
+    final store = widget.store;
+    final recovery = SessionRecovery.restore(store, takeRecovery());
     if (recovery != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _resumeRecovery(recovery));
       return;
     }
     final invite = takeInvite();
     if (invite != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _confirmInvite(invite));
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _confirmInvite(invite);
+        if (mounted) await _loadSharedLogs();
+      });
+    } else if (store.signedIn && store.api != null) {
+      _restoring = store.activeSharedId?.isNotEmpty == true;
+      _loadSharedLogs();
+    }
+  }
+
+  Future<void> _loadSharedLogs() async {
+    final store = widget.store;
+    try {
+      final family = await SyncService(store).family();
+      if (!mounted || !_restoring) return;
+      final log = family.shared.where((log) => log.id == store.activeSharedId).firstOrNull;
+      if (log != null) {
+        openSharedLog(context, store, log);
+      } else {
+        await store.selectSharedLog(null);
+      }
+    } catch (_) {
+      if (mounted && _restoring) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not reopen the shared log. Try Profile → Family.')));
+      }
+    } finally {
+      if (mounted && _restoring) setState(() => _restoring = false);
     }
   }
 
@@ -49,7 +80,9 @@ class _MainShellState extends State<MainShell> {
     final store = widget.store;
     store.requireSignIn();
     final restored = await recoverSession(context, store, recovery, returning: true);
+    final invite = takeInvite();
     if (!mounted || !recovery.matches(store)) return;
+    if (restored && invite != null) return _confirmInvite(invite);
     if (recovery.draft != null) {
       await showInviteSheet(context, store, draft: recovery.draft, retry: restored);
     }
@@ -58,11 +91,16 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _confirmInvite(String invite) async {
     if (!mounted) return;
+    if (inviteCode(invite) == null) {
+      final input = await askText(context, title: 'Join a family', hint: 'Paste the invite link or code', done: 'Join', maxLength: 512);
+      if (mounted && input != null) await joinFamily(context, widget.store, input);
+      return;
+    }
     final join = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Join a family?'),
-        content: Text('Open the shared log as ${widget.store.userEmail}? Your own log stays separate.'),
+        content: Text('Join as ${widget.store.userEmail} to track the same baby together? Your personal log stays separate.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Join')),
@@ -86,6 +124,24 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    if (_restoring) {
+      return Scaffold(
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            const Text('Opening shared log…'),
+            TextButton(
+              onPressed: () {
+                setState(() => _restoring = false);
+                widget.store.selectSharedLog(null);
+              },
+              child: const Text('Switch to personal log'),
+            ),
+          ]),
+        ),
+      );
+    }
     return Scaffold(
       body: SafeArea(
         bottom: false,

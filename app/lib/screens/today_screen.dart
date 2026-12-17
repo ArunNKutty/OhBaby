@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets/appointments.dart';
 import '../widgets/common.dart';
 import '../widgets/timeline.dart';
+import 'shared_log_screen.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key, required this.store, required this.day, required this.onOpenCalendar});
@@ -208,6 +209,13 @@ class _TodayScreenState extends State<TodayScreen> {
                 ],
               ),
             ),
+            for (final log in store.sharedLogs)
+              ListTile(
+                leading: const Icon(Icons.people_outline),
+                title: Text('Open ${log.name}’s shared log'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openSharedLog(context, store, log),
+              ),
             if (appointment != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),

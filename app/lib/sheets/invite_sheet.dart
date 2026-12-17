@@ -136,7 +136,7 @@ class _InviteSheetState extends State<_InviteSheet> {
             if (invite == null) ...[
               Text('Invite someone', style: text.headlineMedium),
               const SizedBox(height: 6),
-              const Text("You'll get a short link to send on WhatsApp or by email."),
+              Text('They’ll sign in with their own account to join ${widget.store.babyName}’s log.'),
               TextFormField(
                 initialValue: widget.draft?.name,
                 autofocus: !widget.retry,
@@ -211,7 +211,7 @@ class _InviteSheetState extends State<_InviteSheet> {
         ]),
       ),
       const SizedBox(height: 16),
-      Text(message),
+      SelectableText(message),
       const SizedBox(height: 20),
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         for (final (label, icon, uri) in [

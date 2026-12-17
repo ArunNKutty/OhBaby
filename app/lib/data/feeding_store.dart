@@ -7,7 +7,9 @@ import 'package:uuid/uuid.dart';
 
 import '../models/appointment.dart';
 import '../models/entry.dart';
+import '../models/family.dart';
 import '../models/live_timer.dart';
+import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import 'feeding_repository.dart';
 import 'memory_repository.dart';
@@ -39,6 +41,7 @@ class FeedingStore extends ChangeNotifier {
   DateTime? lastSyncedAt;
   bool syncing = false;
   bool _needsSignIn = false;
+  List<SharedLog> _sharedLogs = const [];
   bool analyticsEnabled = false;
   ApiClient? api;
   Future<void> Function()? performSync;
@@ -52,6 +55,20 @@ class FeedingStore extends ChangeNotifier {
   List<Appointment> get appointments => List.unmodifiable(_appointments);
   String get babyName => _babyName;
   String get babyId => _babyId;
+  List<SharedLog> get sharedLogs => _sharedLogs;
+  // Two tabs may be recording feeds for different babies. Never put the
+  // selection or the shared entries in the personal database.
+  String? get activeSharedId => signedIn ? readTabValue('sharedLog:$userId') : null;
+
+  void selectSharedLog(String? id) {
+    if (signedIn) writeTabValue('sharedLog:$userId', id);
+  }
+
+  void setSharedLogs(List<SharedLog> logs) {
+    _sharedLogs = List.unmodifiable(logs);
+    notifyListeners();
+  }
+
   Uint8List? get babyPhoto => _babyPhoto;
   bool get signedIn => (_meta['access_token'] ?? '').isNotEmpty;
   bool get needsSignIn => _needsSignIn;
@@ -449,6 +466,8 @@ class FeedingStore extends ChangeNotifier {
     // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
     _needsSignIn = false;
+    _sharedLogs = const [];
+    selectSharedLog(null);
     _meta.clear();
     await _repo.wipe();
     _entries.clear();

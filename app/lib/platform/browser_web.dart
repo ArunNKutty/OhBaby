@@ -1,7 +1,5 @@
 import 'package:web/web.dart' as web;
 
-String? _pendingInvite;
-
 void saveRecovery(String value) => web.window.sessionStorage.setItem('signInRecovery', value);
 
 String? takeRecovery() {
@@ -14,30 +12,28 @@ String? takeRecovery() {
   }
 }
 
-// Capture before Flutter takes over hash routing. Session storage carries the
-// invitation across a Google redirect. Some browsers block storage entirely.
-void captureInvite() {
-  if (Uri.base.fragment.startsWith('/j/')) {
-    _pendingInvite = Uri.base.fragment;
-    replaceBrowserUrl('/');
-    try {
-      web.window.sessionStorage.setItem('familyInvite', _pendingInvite!);
-    } catch (_) {
-      // A popup login still works with the in-memory value.
-    }
+Stream<Uri> get hashChanges => const web.EventStreamProvider<web.HashChangeEvent>('hashchange')
+    .forTarget(web.window)
+    .map((event) => Uri.parse(event.newURL));
+
+String? readTabValue(String key) {
+  try {
+    return web.window.sessionStorage.getItem(key);
+  } catch (_) {
+    return null;
   }
 }
 
-String? takeInvite() {
-  var link = _pendingInvite;
-  _pendingInvite = null;
+void writeTabValue(String key, String? value) {
   try {
-    link ??= web.window.sessionStorage.getItem('familyInvite');
-    web.window.sessionStorage.removeItem('familyInvite');
+    if (value == null) {
+      web.window.sessionStorage.removeItem(key);
+    } else {
+      web.window.sessionStorage.setItem(key, value);
+    }
   } catch (_) {
-    // No session storage.
+    // Storage can be disabled. The current page can still run in memory.
   }
-  return link;
 }
 
 void redirectBrowser(String url) {

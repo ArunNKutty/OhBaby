@@ -56,10 +56,12 @@ class BabyFeedTrackerApp extends StatefulWidget {
 class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBindingObserver {
   Timer? _syncTimer;
   Timer? _eventTimer;
+  late final StreamSubscription<Uri> _hashes;
 
   @override
   void initState() {
     super.initState();
+    _hashes = hashChanges.listen(handleHashChange);
     if (!widget.backgroundTasks) return;
     WidgetsBinding.instance.addObserver(this);
     _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
@@ -91,6 +93,7 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
 
   @override
   void dispose() {
+    _hashes.cancel();
     _syncTimer?.cancel();
     _eventTimer?.cancel();
     if (widget.backgroundTasks) WidgetsBinding.instance.removeObserver(this);

@@ -33,6 +33,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   late Future<FirebaseAuthStatus> _status;
+  late final StreamSubscription<void> _arrivals;
   String? _error;
   bool _signingIn = false;
 
@@ -41,7 +42,14 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    _arrivals = inviteArrivals.listen((_) => setState(() {}));
     _status = _load();
+  }
+
+  @override
+  void dispose() {
+    _arrivals.cancel();
+    super.dispose();
   }
 
   Future<FirebaseAuthStatus> _load() async {
@@ -116,6 +124,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final joining = widget.recovery == null && pendingInvite != null;
     return Scaffold(
       backgroundColor: c.bg,
       body: SafeArea(
@@ -129,15 +138,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Center(child: BabyAvatar(size: 104)),
                 const SizedBox(height: 20),
                 Text(
-                  widget.recovery == null ? 'Welcome to ${AppLogo.name}' : 'Sign in again',
+                  joining ? 'You’re invited to track a baby' : widget.recovery == null ? 'Welcome to ${AppLogo.name}' : 'Sign in again',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  widget.recovery == null
-                      ? 'Sign up or log in to keep everything you log safe in your account, on any phone.'
-                      : 'Your session expired. Continue as ${store.userEmail} to resume syncing. Your entries are still on this device.',
+                  joining
+                      ? 'Sign in with your own account, then tap Join to open the shared baby log.'
+                      : widget.recovery == null
+                          ? 'Sign up or log in to keep everything you log safe in your account, on any phone.'
+                          : 'Your session expired. Continue as ${store.userEmail} to resume syncing. Your entries are still on this device.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: c.muted, fontSize: 16, height: 1.4),
                 ),

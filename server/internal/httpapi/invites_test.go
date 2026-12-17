@@ -56,7 +56,11 @@ func TestFamilyInvite(t *testing.T) {
 	call("POST", accept, viewer, readOnly, 200)
 	call("POST", accept, viewer, readOnly, 200)
 	call("POST", accept, editor, readOnly, 404)
-	call("POST", accept, editor, edit, 200)
+	var joined store.SharedLog
+	res := call("POST", accept, editor, edit, 200)
+	if json.Unmarshal([]byte(res), &joined) != nil || joined.ID != baby || !joined.CanEdit {
+		t.Fatalf("editor did not join the owner's baby: %s", res)
+	}
 	if strings.Contains(call("GET", invites, owner, "", 200), `"code"`) {
 		t.Fatal("accepted invitations still pending")
 	}
@@ -68,6 +72,10 @@ func TestFamilyInvite(t *testing.T) {
 	const feed = `{"type":"formula","start_utc":"2026-10-12T12:00:00Z","end_utc":"2026-10-12T12:00:00Z","amount_ml":40,"updated_at":"2026-10-12T12:00:00Z"}`
 	call("PUT", entry, viewer, feed, 404)
 	call("PUT", entry, editor, feed, 200)
+	if !strings.Contains(call("GET", path+"/entries", owner, "", 200), `"amount_ml":40`) {
+		t.Fatal("owner could not see the editor's entry")
+	}
+	call("GET", "/v1/babies/"+editorBaby+"/entries", owner, "", 404)
 	if !strings.Contains(call("GET", path+"/entries", viewer, "", 200), `"amount_ml":40`) {
 		t.Fatal("viewer could not see the shared entry")
 	}

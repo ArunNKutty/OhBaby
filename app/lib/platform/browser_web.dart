@@ -12,23 +12,27 @@ String? takeRecovery() {
   }
 }
 
-String? readInvite() {
+Stream<Uri> get hashChanges => const web.EventStreamProvider<web.HashChangeEvent>('hashchange')
+    .forTarget(web.window)
+    .map((event) => Uri.parse(event.newURL));
+
+String? readTabValue(String key) {
   try {
-    return web.window.sessionStorage.getItem('familyInvite');
+    return web.window.sessionStorage.getItem(key);
   } catch (_) {
     return null;
   }
 }
 
-void writeInvite(String? invite) {
+void writeTabValue(String key, String? value) {
   try {
-    if (invite == null) {
-      web.window.sessionStorage.removeItem('familyInvite');
+    if (value == null) {
+      web.window.sessionStorage.removeItem(key);
     } else {
-      web.window.sessionStorage.setItem('familyInvite', invite);
+      web.window.sessionStorage.setItem(key, value);
     }
   } catch (_) {
-    // Popup sign-in can still use the in-memory invite.
+    // Storage can be disabled. The current page can still run in memory.
   }
 }
 

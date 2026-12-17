@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:baby_feed_tracker/auth/session_recovery.dart';
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/data/memory_repository.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
@@ -34,7 +35,10 @@ const invite = {
 http.Response json(Object data) => http.Response(jsonEncode(data), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 
 void main() {
-  tearDown(() => saveInvite(null));
+  tearDown(() {
+    saveInvite(null);
+    writeTabValue('sharedLog:user-1', null);
+  });
 
   test('both share actions preserve the exact link and non-ASCII message', () {
     final item = FamilyInvite.fromJson(invite);
@@ -106,7 +110,7 @@ void main() {
     expect(claims, 1);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(reopened.activeSharedId, isEmpty);
+    expect(reopened.activeSharedId, isNull);
     await tester.tap(find.text('Open Bea’s shared log'));
     await tester.pumpAndSettle();
     expect(find.text('Bea'), findsOneWidget);
@@ -114,11 +118,11 @@ void main() {
     await launch(reopened);
     expect(find.text('My baby'), findsOneWidget);
     expect(find.textContaining('Bea'), findsNothing);
-    expect(reopened.activeSharedId, isEmpty);
+    expect(reopened.activeSharedId, isNull);
     expect(reopened.entries.single.amountMl, 120);
   });
 
-  testWidgets('stripped invite URL asks for the code; cancelling a legacy link never claims it', (tester) async {
+  testWidgets('a running shell handles a legacy link once and a stripped link shows the claiming account', (tester) async {
     phoneSize(tester);
     final store = await newStore();
     var claims = 0;
@@ -131,22 +135,72 @@ void main() {
       if (req.url.path.endsWith('/invites')) return json({'invites': [], 'shared': []});
       return json({'entries': [], 'sync_token': 1});
     }));
-    Future<void> open(String path) async {
-      captureInvite(Uri.parse('https://example.org$path'));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.text('My baby'), findsOneWidget);
+    handleHashChange(Uri.parse('https://example.org/#/j/$code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join a family?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join a family?'), findsNothing);
+    Future<void> strippedLink() async {
+      captureInvite(Uri.parse('https://example.org/join'));
       await tester.pumpWidget(MaterialApp(key: UniqueKey(), theme: buildTheme(Brightness.light), home: MainShell(store: store)));
       await tester.pumpAndSettle();
+      expect(find.text('Join as parent@example.com?'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), code);
     }
-    await open('/#/j/$code');
+    await strippedLink();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(claims, 0);
-    await open('/join');
-    await tester.enterText(find.byType(TextField), code);
+    await strippedLink();
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
     expect(claims, 1);
     expect(find.text('View only'), findsOneWidget);
     expect(find.text('Add an entry'), findsNothing);
+  });
+
+  testWidgets('after redirect recovery and joining, Today lists both existing and new babies', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    const joined = {'id': 'joined', 'name': 'Bea', 'can_edit': true};
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.url.path == '/v1/auth/firebase/status') return json({'configured': true, 'web': {}});
+      if (req.url.path == '/v1/invites/accept') return json(joined);
+      if (req.url.path.endsWith('/invites')) {
+        return json({'invites': [], 'shared': [joined, {'id': 'other', 'name': 'Sam', 'can_edit': false}]});
+      }
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    saveRecovery(SessionRecovery(store).encode());
+    saveInvite(code);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+    await store.rememberSession(accessToken: 'renewed', refreshToken: 'next', userId: 'user-1', email: 'parent@example.com');
+    Navigator.pop(tester.element(find.byType(LoginScreen)), true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bea'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Open Bea’s shared log'), findsOneWidget);
+    expect(find.text('Open Sam’s shared log'), findsOneWidget);
+  });
+
+  test('the shared selection is account-specific, cleared on logout and absent from the personal database', () async {
+    final repo = MemoryFeedingRepository();
+    final store = FeedingStore(repository: repo);
+    await store.load();
+    await store.rememberSession(accessToken: 'a', refreshToken: 'b', userId: 'user-1', email: 'parent@example.com');
+    store.selectSharedLog('shared-baby');
+    expect(store.activeSharedId, 'shared-baby');
+    expect(repo.meta.values, isNot(contains('shared-baby')));
+    await store.signOutLocal();
+    expect(readTabValue('sharedLog:user-1'), isNull);
   });
 
   testWidgets('an expired session resumes the same join after sign-in', (tester) async {

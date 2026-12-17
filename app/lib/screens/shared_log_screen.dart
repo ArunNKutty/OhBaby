@@ -42,10 +42,9 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
 }
 
 Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog log) async {
-  final page = Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _SharedLogScreen(store, log)));
-  await store.selectSharedLog(log.id);
-  await page;
-  if (store.activeSharedId == log.id) await store.selectSharedLog(null);
+  store.selectSharedLog(log.id);
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _SharedLogScreen(store, log)));
+  if (store.activeSharedId == log.id) store.selectSharedLog(null);
 }
 
 class _SharedLogScreen extends StatefulWidget {

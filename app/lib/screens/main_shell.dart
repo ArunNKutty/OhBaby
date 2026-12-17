@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../auth/session_recovery.dart';
@@ -30,6 +32,7 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _tab = 0;
   bool _restoring = false;
+  late final StreamSubscription<void> _arrivals;
 
   /// The day shown on Today. Trends sets it when a day is tapped.
   late final _day = ValueNotifier<DateTime>(dateOnly(widget.store.now()));
@@ -38,6 +41,12 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     final store = widget.store;
+    _arrivals = inviteArrivals.listen((_) {
+      final invite = takeInvite();
+      if (invite == null || !mounted || !store.signedIn) return;
+      if (_restoring) setState(() => _restoring = false);
+      _handleInvite(invite);
+    });
     final recovery = SessionRecovery.restore(store, takeRecovery());
     if (recovery != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _resumeRecovery(recovery));
@@ -45,12 +54,9 @@ class _MainShellState extends State<MainShell> {
     }
     final invite = takeInvite();
     if (invite != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await _confirmInvite(invite);
-        if (mounted) await _loadSharedLogs();
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handleInvite(invite));
     } else if (store.signedIn && store.api != null) {
-      _restoring = store.activeSharedId?.isNotEmpty == true;
+      _restoring = store.activeSharedId != null;
       _loadSharedLogs();
     }
   }
@@ -64,7 +70,7 @@ class _MainShellState extends State<MainShell> {
       if (log != null) {
         openSharedLog(context, store, log);
       } else {
-        await store.selectSharedLog(null);
+        store.selectSharedLog(null);
       }
     } catch (_) {
       if (mounted && _restoring) {
@@ -82,20 +88,31 @@ class _MainShellState extends State<MainShell> {
     final restored = await recoverSession(context, store, recovery, returning: true);
     final invite = takeInvite();
     if (!mounted || !recovery.matches(store)) return;
-    if (restored && invite != null) return _confirmInvite(invite);
+    if (restored && invite != null) return _handleInvite(invite);
     if (recovery.draft != null) {
       await showInviteSheet(context, store, draft: recovery.draft, retry: restored);
     }
     if (mounted) setState(() => _tab = 3);
   }
 
-  Future<void> _confirmInvite(String invite) async {
+  Future<void> _handleInvite(String invite) async {
     if (!mounted) return;
     if (inviteCode(invite) == null) {
-      final input = await askText(context, title: 'Join a family', hint: 'Paste the invite link or code', done: 'Join', maxLength: 512);
+      final input = await askText(
+        context,
+        title: 'Join as ${widget.store.userEmail}?',
+        hint: 'Paste the invite link or code',
+        done: 'Join',
+        maxLength: 512,
+      );
       if (mounted && input != null) await joinFamily(context, widget.store, input);
-      return;
+    } else {
+      await _confirmInvite(invite);
     }
+    if (mounted) await _loadSharedLogs();
+  }
+
+  Future<void> _confirmInvite(String invite) async {
     final join = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -112,6 +129,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    _arrivals.cancel();
     _day.dispose();
     super.dispose();
   }

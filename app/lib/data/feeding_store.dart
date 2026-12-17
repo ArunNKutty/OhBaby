@@ -9,6 +9,7 @@ import '../models/appointment.dart';
 import '../models/entry.dart';
 import '../models/family.dart';
 import '../models/live_timer.dart';
+import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import 'feeding_repository.dart';
 import 'memory_repository.dart';
@@ -55,10 +56,13 @@ class FeedingStore extends ChangeNotifier {
   String get babyName => _babyName;
   String get babyId => _babyId;
   List<SharedLog> get sharedLogs => _sharedLogs;
-  String? get activeSharedId => _meta['active_shared_id'];
+  // Two tabs may be recording feeds for different babies. Never put the
+  // selection or the shared entries in the personal database.
+  String? get activeSharedId => signedIn ? readTabValue('sharedLog:$userId') : null;
 
-  // Remember only the selection. Shared entries never enter the personal database.
-  Future<void> selectSharedLog(String? id) => _putMeta('active_shared_id', id ?? '');
+  void selectSharedLog(String? id) {
+    if (signedIn) writeTabValue('sharedLog:$userId', id);
+  }
 
   void setSharedLogs(List<SharedLog> logs) {
     _sharedLogs = List.unmodifiable(logs);
@@ -463,6 +467,7 @@ class FeedingStore extends ChangeNotifier {
     _babyId = const Uuid().v4();
     _needsSignIn = false;
     _sharedLogs = const [];
+    selectSharedLog(null);
     _meta.clear();
     await _repo.wipe();
     _entries.clear();

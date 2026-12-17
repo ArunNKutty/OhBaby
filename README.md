@@ -10,7 +10,7 @@ In **Profile → Family**, the signed-in owner can create a link, copy it or sha
 
 The recipient signs in with their own account and taps **Join** to open the same baby's log. If a messaging app drops the fragment, paste the code from the invitation when prompted. You can also paste the link or code under **Join a family**. Only the first account to accept can use the invitation.
 
-The app reopens the shared baby after a reload if access is still active. Go back to switch to your personal log, and reopen a shared log from **Today** or **Profile → Family**. Shared logs require a connection and stay separate from personal offline data. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
+Reloading the same tab reopens the shared baby if access is still active and the browser allows session storage. Go back to switch to your personal log, and reopen a shared log from **Today** or **Profile → Family**. Shared logs require a connection and stay separate from personal offline data. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
 
 Use the remove icon beside a name to cancel a pending invite or revoke access. To change a member's permissions, remove their access and invite them again. Revocation blocks subsequent requests; it cannot recall data already viewed.
 
@@ -138,6 +138,7 @@ On an iPhone, an installed web app does not share storage with the Safari tab. S
 ```bash
 cd server && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test ./...
 cd app && flutter analyze && flutter test
+flutter test --platform chrome test/invite_navigation_browser.dart
 ```
 
 ## Still open

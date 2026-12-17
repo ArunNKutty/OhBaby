@@ -33,6 +33,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   late Future<FirebaseAuthStatus> _status;
+  late final StreamSubscription<void> _arrivals;
   String? _error;
   bool _signingIn = false;
 
@@ -41,7 +42,14 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    _arrivals = inviteArrivals.listen((_) => setState(() {}));
     _status = _load();
+  }
+
+  @override
+  void dispose() {
+    _arrivals.cancel();
+    super.dispose();
   }
 
   Future<FirebaseAuthStatus> _load() async {

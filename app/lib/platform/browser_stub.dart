@@ -8,11 +8,19 @@ String? takeRecovery() {
   return value;
 }
 
-String? _invite;
+Stream<Uri> get hashChanges => const Stream.empty();
 
-String? readInvite() => _invite;
+final _tab = <String, String>{};
 
-void writeInvite(String? invite) => _invite = invite;
+String? readTabValue(String key) => _tab[key];
+
+void writeTabValue(String key, String? value) {
+  if (value == null) {
+    _tab.remove(key);
+  } else {
+    _tab[key] = value;
+  }
+}
 
 void redirectBrowser(String url) {}
 

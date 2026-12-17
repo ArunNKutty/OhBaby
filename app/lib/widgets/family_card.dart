@@ -97,7 +97,7 @@ class _FamilyCardState extends State<FamilyCard> {
                   ),
                 ),
               for (final log in family.shared)
-                _person(log.name, permissions[log.canEdit]!, 'Shared log', onTap: () => openSharedLog(context, store, log)),
+                _person(log.name, permissions[log.canEdit]!, 'Family', onTap: () => openSharedLog(context, store, log)),
             ]);
           },
         ),

@@ -64,6 +64,10 @@ class FeedingStore extends ChangeNotifier {
     if (signedIn) writeTabValue('sharedLog:$userId', id);
   }
 
+  /// Set by the open shell. Joining then shows that baby's entries there,
+  /// instead of a separate log for the person who was invited.
+  void Function(SharedLog log)? onOpenTeam;
+
   void setSharedLogs(List<SharedLog> logs) {
     _sharedLogs = List.unmodifiable(logs);
     notifyListeners();

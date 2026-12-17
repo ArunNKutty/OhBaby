@@ -108,10 +108,10 @@ void main() {
     await launch(reopened);
     expect(find.text('Bea'), findsOneWidget);
     expect(claims, 1);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('My log'));
     await tester.pumpAndSettle();
     expect(reopened.activeSharedId, isNull);
-    await tester.tap(find.text('Open Bea’s shared log'));
+    await tester.tap(find.text('Bea'));
     await tester.pumpAndSettle();
     expect(find.text('Bea'), findsOneWidget);
     revoked = true;
@@ -151,14 +151,18 @@ void main() {
       expect(find.text('Join as parent@example.com?'), findsOneWidget);
       await tester.enterText(find.byType(TextField), code);
     }
+    store.selectSharedLog('previous-baby');
     await strippedLink();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(claims, 0);
+    expect(store.activeSharedId, isNull);
+    store.selectSharedLog('previous-baby');
     await strippedLink();
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
     expect(claims, 1);
+    expect(store.activeSharedId, 'shared');
     expect(find.text('View only'), findsOneWidget);
     expect(find.text('Add an entry'), findsNothing);
   });
@@ -185,10 +189,10 @@ void main() {
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
     expect(find.text('Bea'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('My log'));
     await tester.pumpAndSettle();
-    expect(find.text('Open Bea’s shared log'), findsOneWidget);
-    expect(find.text('Open Sam’s shared log'), findsOneWidget);
+    expect(find.text('Bea'), findsOneWidget);
+    expect(find.text('Sam'), findsOneWidget);
   });
 
   test('the shared selection is account-specific, cleared on logout and absent from the personal database', () async {

@@ -8,9 +8,9 @@ This slice is the installable web app, on-device storage, and the API behind it 
 
 In **Profile → Family**, the signed-in owner can create a link, copy it or share it via WhatsApp or email. The link uses the current web origin, so use a public HTTPS deployment when sharing across phones. The `/join#/j/…` link keeps the code in the URL fragment, out of HTTP request logs. Older `/#/j/…` links still work. Pending links last seven days. Anyone with the link or code can claim it, so share it privately.
 
-The recipient signs in with their own account and taps **Join** to open the same baby's log. If a messaging app drops the fragment, paste the code from the invitation when prompted. You can also paste the link or code under **Join a family**. Only the first account to accept can use the invitation.
+The recipient signs in with their own account and taps **Join**. Today then shows that baby's entries, the same ones the rest of the family sees. If a messaging app drops the fragment, paste the code from the invitation when prompted. You can also paste the link or code under **Join a family**. Only the first account to accept can use the invitation.
 
-Reloading the same tab reopens the shared baby if access is still active and the browser allows session storage. Go back to switch to your personal log, and reopen a shared log from **Today** or **Profile → Family**. Shared logs require a connection and stay separate from personal offline data. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
+Reloading the same tab opens that baby's entries again when access is still active and the browser allows session storage. **My log** returns to entries saved only on this phone; those are not uploaded to the family baby. The baby's name on Today or under **Profile → Family** opens the family's entries again. That log needs a connection. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
 
 Use the remove icon beside a name to cancel a pending invite or revoke access. To change a member's permissions, remove their access and invite them again. Revocation blocks subsequent requests; it cannot recall data already viewed.
 

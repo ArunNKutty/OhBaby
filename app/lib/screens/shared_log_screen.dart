@@ -43,20 +43,28 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
 
 Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog log) async {
   store.selectSharedLog(log.id);
-  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _SharedLogScreen(store, log)));
+  final open = store.onOpenTeam;
+  if (open != null) {
+    open(log);
+    return;
+  }
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SharedLogScreen(store, log)));
   if (store.activeSharedId == log.id) store.selectSharedLog(null);
 }
 
-class _SharedLogScreen extends StatefulWidget {
-  const _SharedLogScreen(this.account, this.log);
+class SharedLogScreen extends StatefulWidget {
+  const SharedLogScreen(this.account, this.log, {super.key, this.onClose});
   final FeedingStore account;
   final SharedLog log;
 
+  /// Leaves the family's entries and shows the log stored on this phone.
+  final VoidCallback? onClose;
+
   @override
-  State<_SharedLogScreen> createState() => _SharedLogScreenState();
+  State<SharedLogScreen> createState() => _SharedLogScreenState();
 }
 
-class _SharedLogScreenState extends State<_SharedLogScreen> {
+class _SharedLogScreenState extends State<SharedLogScreen> {
   final _log = FeedingStore();
   bool _busy = true;
   String? _error;
@@ -78,7 +86,7 @@ class _SharedLogScreenState extends State<_SharedLogScreen> {
         if (mounted) {
           widget.account.setSharedLogs(widget.account.sharedLogs.where((log) => log.id != widget.log.id).toList());
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This log is no longer shared with you.')));
-          Navigator.pop(context);
+          _close();
         }
         return;
       }
@@ -97,14 +105,32 @@ class _SharedLogScreenState extends State<_SharedLogScreen> {
     if (_log.outbox.isNotEmpty) await _sync();
   }
 
+  void _close() {
+    final close = widget.onClose;
+    if (close != null) {
+      close();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final entries = _log.entries.toList()..sort((a, b) => b.start.compareTo(a.start));
     final canEdit = widget.log.canEdit && !_busy && _error == null;
+    final embedded = widget.onClose != null;
     return PopScope(
-      canPop: _log.outbox.isEmpty,
+      canPop: !embedded && _log.outbox.isEmpty,
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: !embedded,
+          leading: embedded
+              ? IconButton(
+                  tooltip: 'My log',
+                  onPressed: _log.outbox.isEmpty ? _close : null,
+                  icon: const Icon(Icons.arrow_back),
+                )
+              : null,
           title: Text(widget.log.name),
           actions: [IconButton(onPressed: _busy ? null : _sync, tooltip: 'Refresh', icon: const Icon(Icons.refresh))],
         ),
@@ -115,7 +141,7 @@ class _SharedLogScreenState extends State<_SharedLogScreen> {
             Text(_error!),
             TextButton(onPressed: _busy ? null : _sync, child: const Text('Retry')),
             if (_log.outbox.isNotEmpty)
-              TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Discard edits and leave')),
+              TextButton(onPressed: _busy ? null : _close, child: const Text('Discard edits and leave')),
           ] else if (!_busy && entries.isEmpty)
             const Padding(padding: EdgeInsets.all(32), child: Text('No entries yet.')),
           Expanded(

@@ -32,7 +32,9 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _tab = 0;
   bool _restoring = false;
+  SharedLog? _team;
   late final StreamSubscription<void> _arrivals;
+  late final void Function(SharedLog log) _showTeam;
 
   /// The day shown on Today. Trends sets it when a day is tapped.
   late final _day = ValueNotifier<DateTime>(dateOnly(widget.store.now()));
@@ -41,13 +43,31 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     final store = widget.store;
+    _showTeam = (log) {
+      if (!mounted) return;
+      setState(() {
+        _team = log;
+        _restoring = false;
+        _tab = 0;
+      });
+    };
+    store.onOpenTeam = _showTeam;
     _arrivals = inviteArrivals.listen((_) {
       final invite = takeInvite();
       if (invite == null || !mounted || !store.signedIn) return;
-      if (_restoring) setState(() => _restoring = false);
+      if (_restoring || _team != null) {
+        store.selectSharedLog(null);
+        setState(() {
+          _restoring = false;
+          _team = null;
+        });
+      }
       _handleInvite(invite);
     });
     final recovery = SessionRecovery.restore(store, takeRecovery());
+    // Both flows start on the personal log. Only a successful join should
+    // select a shared baby again, even if this tab previously had one open.
+    if (recovery != null || pendingInvite != null) store.selectSharedLog(null);
     if (recovery != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _resumeRecovery(recovery));
       return;
@@ -68,13 +88,14 @@ class _MainShellState extends State<MainShell> {
       if (!mounted || !_restoring) return;
       final log = family.shared.where((log) => log.id == store.activeSharedId).firstOrNull;
       if (log != null) {
-        openSharedLog(context, store, log);
+        _team = log;
       } else {
         store.selectSharedLog(null);
       }
     } catch (_) {
       if (mounted && _restoring) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not reopen the shared log. Try Profile → Family.')));
+        store.selectSharedLog(null);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open the family’s log. Try Profile → Family.')));
       }
     } finally {
       if (mounted && _restoring) setState(() => _restoring = false);
@@ -129,6 +150,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    if (identical(widget.store.onOpenTeam, _showTeam)) widget.store.onOpenTeam = null;
     _arrivals.cancel();
     _day.dispose();
     super.dispose();
@@ -148,7 +170,7 @@ class _MainShellState extends State<MainShell> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const CircularProgressIndicator(),
             const SizedBox(height: 16),
-            const Text('Opening shared log…'),
+            const Text('Opening the family’s log…'),
             TextButton(
               onPressed: () {
                 setState(() => _restoring = false);
@@ -174,7 +196,16 @@ class _MainShellState extends State<MainShell> {
               child: IndexedStack(
                 index: _tab,
                 children: [
-                  TodayScreen(store: widget.store, day: _day, onOpenCalendar: () => setState(() => _tab = 2)),
+                  _team == null
+                      ? TodayScreen(store: widget.store, day: _day, onOpenCalendar: () => setState(() => _tab = 2))
+                      : SharedLogScreen(
+                          widget.store,
+                          _team!,
+                          onClose: () {
+                            widget.store.selectSharedLog(null);
+                            setState(() => _team = null);
+                          },
+                        ),
                   TrendsScreen(store: widget.store, onOpenDay: _openDay),
                   CalendarScreen(store: widget.store),
                   ProfileScreen(store: widget.store, active: _tab == 3),
@@ -184,7 +215,7 @@ class _MainShellState extends State<MainShell> {
           ],
         ),
       ),
-      floatingActionButton: _tab == 0
+      floatingActionButton: _tab == 0 && _team == null
           ? FloatingActionButton.extended(
               onPressed: () => showAddEntry(context, widget.store),
               backgroundColor: c.primary,

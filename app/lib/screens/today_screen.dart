@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
+import '../models/family.dart';
 import '../models/live_timer.dart';
 import '../models/trends.dart';
 import '../sheets/add_entry_sheet.dart';
@@ -212,7 +213,8 @@ class _TodayScreenState extends State<TodayScreen> {
             for (final log in store.sharedLogs)
               ListTile(
                 leading: const Icon(Icons.people_outline),
-                title: Text('Open ${log.name}’s shared log'),
+                title: Text(log.name),
+                subtitle: Text(permissions[log.canEdit]!),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => openSharedLog(context, store, log),
               ),

@@ -449,6 +449,10 @@ class FeedingStore extends ChangeNotifier {
   /// keeps, so it goes. The account, the appearance and the anonymous id stay.
   Future<void> switchBaby(String id, String name, {String? birthDate, required bool team, bool canEdit = true}) async {
     final keep = {..._meta}..removeWhere((key, _) => _babyKeys.contains(key));
+    // The photo exists only on this phone, so it is kept for its baby.
+    final oldPhoto = _babyPhoto;
+    if (oldPhoto != null) keep['photo:$_babyId'] = base64Encode(oldPhoto);
+    final photoOfNew = keep.remove('photo:$id');
     // First, so a running sync stops storing what belongs to the old baby.
     _babyId = id;
     _meta
@@ -471,6 +475,7 @@ class FeedingStore extends ChangeNotifier {
     await _putMeta('baby_can_edit', canEdit ? '1' : '0');
     await _putMeta('sync_token', '0');
     await _putMeta('appointments_sync_token', '0');
+    if (photoOfNew != null) await setBabyPhoto(base64Decode(photoOfNew));
     notifyListeners();
   }
 

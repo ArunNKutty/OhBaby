@@ -76,8 +76,20 @@ func TestMembersFromEarlierInvites(t *testing.T) {
 	if _, err := db.CreateInvite(ctx, owner, baby, Invite{Code: "code", Name: "Sam", Relationship: "Partner", CanEdit: false}); err != nil {
 		t.Fatal(err)
 	}
-	// The state before this version: accepted, but not a member.
+	// The state before this version: accepted, but not a member. This guest
+	// also joined a second family later, which the upgrade does not keep.
 	if err := db.exec(ctx, `UPDATE family_invites SET accepted_by = ? WHERE code = 'code'`, guest); err != nil {
+		t.Fatal(err)
+	}
+	second, other := uuid.NewString(), uuid.NewString()
+	if err := db.CreateUser(ctx, other, other+"@example.com", other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateBaby(ctx, other, second, "Bea", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.exec(ctx, `INSERT INTO family_invites (code, baby_id, name, relationship, can_edit, accepted_by, created_at)
+		VALUES ('later', ?, 'Sam', 'Partner', TRUE, ?, now() + INTERVAL '1 day')`, second, guest); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.exec(ctx, `DELETE FROM schema_migrations WHERE version = 4`); err != nil {

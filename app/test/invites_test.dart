@@ -60,17 +60,24 @@ Map<String, Object?> visitJson() => {
 
 /// A server where the account is [member] of the family baby or not, and
 /// every call it gets is written to [requests].
-ApiClient familyServer(List<String> requests, {required bool Function() member, required String own, bool canEdit = true, int? failBabies}) {
+ApiClient familyServer(List<String> requests,
+    {required bool Function() member,
+    required String own,
+    bool canEdit = true,
+    int? failBabies,
+    bool ownOnServer = true,
+    Future<void> Function()? onPut}) {
   return ApiClient(httpClient: MockClient((req) async {
     requests.add('${req.method} ${req.url.path}');
     final path = req.url.path;
     if (path == '/v1/auth/firebase/status') return json({'configured': true, 'web': {}});
     if (path == '/v1/babies') {
       if (failBabies != null) return http.Response('', failBabies);
-      return json({'babies': [if (member()) teamBaby(canEdit: canEdit), ownBaby(own)]});
+      return json({'babies': [if (member()) teamBaby(canEdit: canEdit), if (ownOnServer) ownBaby(own)]});
     }
     if (path == '/v1/invites/accept') return json(teamBaby(canEdit: canEdit));
     if (path.endsWith('/invites')) return json({'invites': [], 'role': member() ? 'partner' : 'owner'});
+    if (req.method == 'PUT') await onPut?.call();
     if (path.contains('/appointments/') && req.method == 'PUT') return json({...jsonDecode(req.body) as Map<String, dynamic>, 'deleted': false});
     if (path.endsWith('/entries') && req.method == 'GET') {
       return json({'entries': path.contains('owners-baby') ? [ownersBottle()] : [], 'sync_token': 4});
@@ -499,6 +506,70 @@ void main() {
     expect(store.babyId, 'owners-baby');
     expect(store.entries.map((e) => e.amountMl), [250]);
     expect(store.appointments.map((a) => a.title), ['2-month check-up']);
+  });
+
+  test('unsent changes of a baby the server has not seen are sent after creating it, before switching', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.setBabyName('Ada');
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: own, ownOnServer: false);
+    await SyncService(store).syncNow();
+    expect(store.syncError, isNull);
+    final create = requests.indexOf('POST /v1/babies');
+    expect(create, isNonNegative);
+    expect(requests.indexWhere((r) => r.startsWith('PUT /v1/babies/$own/entries/')), greaterThan(create));
+    expect(store.babyId, 'owners-baby');
+    expect(store.outbox, isEmpty);
+  });
+
+  test('a name change not yet sent is saved to the own baby before switching', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.setBabyName('Ada');
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: own);
+    await SyncService(store).syncNow();
+    expect(requests.indexOf('PATCH /v1/babies/$own'), isNonNegative);
+    expect(store.babyId, 'owners-baby');
+    expect(store.babyName, 'Bea');
+  });
+
+  test('the switch waits while changes keep arriving, and happens when they stop', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    var late = 0;
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: own, onPut: () async {
+      // The person keeps logging while the push runs.
+      if (late++ < 4) await store.upsert(entry(EntryType.diaper, testNow.add(Duration(minutes: late)), diaper: DiaperKind.wet));
+    });
+    await SyncService(store).syncNow();
+    expect(store.babyId, own, reason: 'nothing may be wiped while something is unsent');
+    expect(store.outbox, isNotEmpty);
+    await SyncService(store).syncNow();
+    expect(store.babyId, 'owners-baby');
+    expect(store.outbox, isEmpty);
+    // Every entry the person logged went to their own baby.
+    final sentTo = {for (final r in requests.where((r) => r.startsWith('PUT '))) r.split('/')[3]};
+    expect(sentTo, {own});
+  });
+
+  test('the photo stays with its baby, and comes back with it', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.setBabyPhoto(Uint8List.fromList([1, 2, 3]));
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    expect(store.babyPhoto, isNull, reason: 'the own baby’s photo is not the family baby’s');
+    await store.setBabyPhoto(Uint8List.fromList([9]));
+    await store.switchBaby(own, 'My baby', team: false);
+    expect(store.babyPhoto, [1, 2, 3]);
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    expect(store.babyPhoto, [9]);
+    await store.signOutLocal();
+    expect(store.babyPhoto, isNull);
   });
 
   testWidgets('joining without a connection still joins, and says when the log appears', (tester) async {

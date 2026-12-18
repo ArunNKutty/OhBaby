@@ -19,7 +19,7 @@ class FamilyCard extends StatefulWidget {
 
 class _FamilyCardState extends State<FamilyCard> {
   FeedingStore get store => widget.store;
-  late Future<Family> _family = SyncService(store).family();
+  late Future<List<FamilyInvite>> _family = SyncService(store).family();
 
   void _reload() {
     setState(() {
@@ -77,7 +77,7 @@ class _FamilyCardState extends State<FamilyCard> {
             : 'Track ${store.babyName} together. Invite a partner, grandparent or nanny to add and see entries.'),
         const SizedBox(height: 12),
         _person('$owner (you)', store.userEmail ?? '', member ? permissions[store.canEdit]! : 'Owner'),
-        FutureBuilder<Family>(
+        FutureBuilder<List<FamilyInvite>>(
           future: _family,
           builder: (context, snapshot) {
             if (store.needsSignIn) {
@@ -89,7 +89,7 @@ class _FamilyCardState extends State<FamilyCard> {
             final family = snapshot.data;
             if (family == null) return const LinearProgressIndicator();
             return Column(children: [
-              for (final invite in family.invites)
+              for (final invite in family)
                 if (member)
                   _person(invite.name, '${invite.relationship} · ${permissions[invite.canEdit]}', 'Joined')
                 else

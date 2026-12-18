@@ -44,6 +44,3 @@ String? inviteCode(String input) {
   final path = uri != null && uri.hasAuthority ? (uri.hasFragment ? uri.fragment : uri.path) : value;
   return RegExp(r'^(?:/j/)?([A-Za-z0-9_-]{22})$').firstMatch(path)?.group(1);
 }
-
-/// The people invited to the baby, and whether the account is its owner or a member.
-typedef Family = ({List<FamilyInvite> invites, String role});

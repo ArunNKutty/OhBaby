@@ -15,13 +15,12 @@ class SyncService {
   final FeedingStore store;
   bool _running = false;
 
-  Future<Family> family() async {
+  /// The people invited to the baby. A member sees who joined; the owner also
+  /// sees the pending invites.
+  Future<List<FamilyInvite>> family() async {
     final res = await _authed(store.api!, 'GET', '/v1/babies/${store.babyId}/invites');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    return (
-      invites: (data['invites'] as List).cast<Map<String, dynamic>>().map(FamilyInvite.fromJson).toList(),
-      role: data['role'] as String? ?? 'owner',
-    );
+    return (data['invites'] as List).cast<Map<String, dynamic>>().map(FamilyInvite.fromJson).toList();
   }
 
   Future<FamilyInvite> invite(String name, String relationship, bool canEdit) async {
@@ -163,10 +162,26 @@ class SyncService {
     final team = babies.where((b) => b['role'] == 'partner').firstOrNull;
     if (team != null && team['id'] != store.babyId) {
       // Anything on this phone not yet sent belongs to the account's own baby.
-      // Send it while that is still the baby, then show the family's.
+      // Send it while that is still the baby, then show the family's. A change
+      // made meanwhile is sent too: the switch waits until nothing is left.
       if (!store.onTeam) {
-        await _push(api);
-        await _pushAppointments(api);
+        final onServer = babies.any((b) => b['id'] == store.babyId);
+        if (!onServer && (store.outbox.isNotEmpty || store.babyDirty)) {
+          // The baby the unsent changes belong to is not on the server yet.
+          await _authed(api, 'POST', '/v1/babies', body: {
+            'id': store.babyId,
+            'name': store.babyName,
+            if (store.birthDate != null) 'birth_date': _isoDate(store.birthDate!),
+          });
+          await store.markBabySynced();
+        } else if (onServer && store.babyDirty) {
+          await _patchBaby(api);
+        }
+        for (var i = 0; i < 3 && store.outbox.isNotEmpty; i++) {
+          await _push(api);
+          await _pushAppointments(api);
+        }
+        if (store.outbox.isNotEmpty) return; // Try again at the next sync.
       }
       await store.switchBaby(team['id'] as String, team['name'] as String? ?? '',
           birthDate: team['birth_date'] as String?, team: true, canEdit: team['can_edit'] != false);
@@ -196,17 +211,21 @@ class SyncService {
     }
     await store.setBabyAccess(team: mine['role'] == 'partner', canEdit: mine['can_edit'] != false);
     if (store.babyDirty) {
-      await _authed(api, 'PATCH', '/v1/babies/${store.babyId}', body: {
-        'name': store.babyName,
-        'birth_date': store.birthDate == null ? null : _isoDate(store.birthDate!),
-      });
-      await store.markBabySynced();
+      await _patchBaby(api);
     } else {
       await store.applyBabyFromServer(
         name: mine['name'] as String? ?? '',
         birthDate: mine['birth_date'] as String?,
       );
     }
+  }
+
+  Future<void> _patchBaby(ApiClient api) async {
+    await _authed(api, 'PATCH', '/v1/babies/${store.babyId}', body: {
+      'name': store.babyName,
+      'birth_date': store.birthDate == null ? null : _isoDate(store.birthDate!),
+    });
+    await store.markBabySynced();
   }
 
   String _isoDate(DateTime d) =>

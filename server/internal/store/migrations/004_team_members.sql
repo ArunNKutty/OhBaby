@@ -16,4 +16,9 @@ QUALIFY row_number() OVER (PARTITION BY i.accepted_by ORDER BY i.created_at, i.c
 -- and would block that person from accepting a new one.
 DELETE FROM family_invites
 WHERE accepted_by IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = family_invites.accepted_by AND m.baby_id = family_invites.baby_id)
+  AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = family_invites.accepted_by AND m.baby_id = family_invites.baby_id);
+
+-- Nobody can now join the baby a new member has left behind.
+DELETE FROM family_invites
+WHERE accepted_by IS NULL
+  AND baby_id IN (SELECT o.baby_id FROM memberships o JOIN memberships p ON p.user_id = o.user_id AND p.role = 'partner' WHERE o.role = 'owner')

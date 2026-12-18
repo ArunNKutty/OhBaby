@@ -112,12 +112,20 @@ func TestMembersFromEarlierInvites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The guest has a baby of their own with an invite still open.
+	mine := uuid.NewString()
+	if _, err := db.CreateBaby(ctx, guest, mine, "Dee", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateInvite(ctx, guest, mine, Invite{Code: "open", Name: "Lee", Relationship: "Partner"}); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := db.migrate(ctx); err != nil {
 			t.Fatalf("upgrade %d: %v", i, err)
 		}
 		list, err := db.ListBabies(ctx, guest)
-		if err != nil || len(list) != 1 || list[0].ID != baby || list[0].Role != "partner" || list[0].CanEdit {
+		if err != nil || len(list) != 2 || list[0].ID != baby || list[0].Role != "partner" || list[0].CanEdit {
 			t.Fatalf("upgrade %d: %+v %v", i, list, err)
 		}
 		if err := db.access(ctx, guest, baby, true); !errors.Is(err, ErrForbidden) {
@@ -135,6 +143,9 @@ func TestMembersFromEarlierInvites(t *testing.T) {
 	// Only the invite that made a member is left, so nobody reads as joined
 	// without access, and the second owner can invite that person again.
 	var left int
+	if err := db.db.QueryRowContext(ctx, `SELECT count(*) FROM family_invites WHERE code = 'open'`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("the guest's open invite is left: %d %v", left, err)
+	}
 	if err := db.db.QueryRowContext(ctx, `SELECT count(*) FROM family_invites WHERE accepted_by IS NOT NULL`).Scan(&left); err != nil || left != 1 {
 		t.Fatalf("accepted invites left: %d %v", left, err)
 	}

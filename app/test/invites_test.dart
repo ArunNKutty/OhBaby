@@ -383,7 +383,7 @@ void main() {
     final store = await newStore();
     await store.switchBaby('owners-baby', 'Bea', team: true, canEdit: false);
     await store.applyRemote([entryFromApi(ownersBottle())!], deletedIds: {});
-    await store.applyAppointments([visitJson()]);
+    await store.applyAppointments([{...visitJson(), 'notes': 'Ask about vitamin D'}]);
     store.api = familyServer([], member: () => true, own: store.babyId, canEdit: false);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
     await tester.pumpAndSettle();
@@ -410,6 +410,9 @@ void main() {
     await tester.tap(find.text('2-month check-up').last);
     await tester.pumpAndSettle();
     expect(find.text('Edit appointment'), findsNothing);
+    expect(find.textContaining('Ask about vitamin D'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
 
     // Profile: the name and birth date cannot be changed, and no one can be invited.
     await tester.tap(find.text('Profile'));

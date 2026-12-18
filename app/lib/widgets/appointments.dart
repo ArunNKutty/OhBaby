@@ -61,13 +61,16 @@ class AppointmentBanner extends StatelessWidget {
 /// One appointment in a list. A visit that is over shows its notes, or asks
 /// for them.
 class AppointmentRow extends StatelessWidget {
-  const AppointmentRow({super.key, required this.appointment, required this.now, required this.onTap, this.showDate = false});
+  const AppointmentRow(
+      {super.key, required this.appointment, required this.now, required this.onTap, this.showDate = false, this.readOnly = false});
 
   final Appointment appointment;
   final DateTime now;
 
-  /// Null when this account may only look: no editing, no prompt for notes.
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
+
+  /// For a member who may only look: no prompt to add notes.
+  final bool readOnly;
 
   /// False in a list that is already about one day.
   final bool showDate;
@@ -104,12 +107,12 @@ class AppointmentRow extends StatelessWidget {
                         ],
                       ),
                     )
-                  else if (over && onTap != null)
+                  else if (over && !readOnly)
                     const _AddVisitNotes(),
                 ],
               ),
             ),
-            if (onTap != null) Icon(Icons.chevron_right, color: c.muted),
+            Icon(Icons.chevron_right, color: c.muted),
           ],
         ),
       ),
@@ -119,10 +122,11 @@ class AppointmentRow extends StatelessWidget {
 
 /// A past visit: the notes first, then who and where.
 class PastVisitRow extends StatelessWidget {
-  const PastVisitRow({super.key, required this.appointment, required this.onTap});
+  const PastVisitRow({super.key, required this.appointment, required this.onTap, this.readOnly = false});
 
   final Appointment appointment;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +153,7 @@ class PastVisitRow extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(a.visitNotes, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.ink)),
               )
-            else if (onTap != null)
+            else if (!readOnly)
               const _AddVisitNotes(),
             if (details.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(details, style: muted)),
           ],

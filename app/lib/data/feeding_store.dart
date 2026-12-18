@@ -66,7 +66,7 @@ class FeedingStore extends ChangeNotifier {
 
   /// Set by the open shell. Returns false when that screen still has an
   /// unsaved entry, so a different baby is not loaded over it.
-  bool Function(SharedLog log)? onOpenTeam;
+  Future<bool> Function(SharedLog log)? onOpenTeam;
 
   void setSharedLogs(List<SharedLog> logs) {
     _sharedLogs = List.unmodifiable(logs);

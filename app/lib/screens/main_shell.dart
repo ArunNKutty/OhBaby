@@ -35,8 +35,9 @@ class _MainShellState extends State<MainShell> {
   SharedLog? _team;
   bool _teamDirty = false;
   bool _restoreFailed = false;
+  Future<bool> Function()? _tryLeave;
   late final StreamSubscription<void> _arrivals;
-  late final bool Function(SharedLog log) _showTeam;
+  late final Future<bool> Function(SharedLog log) _showTeam;
 
   /// The day shown on Today. Trends sets it when a day is tapped.
   late final _day = ValueNotifier<DateTime>(dateOnly(widget.store.now()));
@@ -45,12 +46,10 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     final store = widget.store;
-    _showTeam = (log) {
+    _showTeam = (log) async {
       if (!mounted) return false;
-      if (_teamDirty && _team?.id != log.id) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or discard the unsaved entry first.')));
-        return false;
-      }
+      if (_team?.id != log.id && !await _guardLeave()) return false;
+      if (!mounted) return false;
       store.selectSharedLog(log.id);
       setState(() {
         _team = log;
@@ -60,12 +59,8 @@ class _MainShellState extends State<MainShell> {
       return true;
     };
     store.onOpenTeam = _showTeam;
-    _arrivals = inviteArrivals.listen((_) {
-      if (_teamDirty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or discard the unsaved entry first.')));
-        return;
-      }
+    _arrivals = inviteArrivals.listen((_) async {
+      if (!await _guardLeave()) return;
       final invite = takeInvite();
       if (invite == null || !mounted || !store.signedIn) return;
       if (_restoring || _team != null) {
@@ -114,6 +109,17 @@ class _MainShellState extends State<MainShell> {
       _restoreFailed = failed;
       if (!failed) _restoring = false;
     });
+  }
+
+  Future<bool> _guardLeave() async {
+    final leave = _tryLeave;
+    if (leave != null && !await leave()) {
+      if (mounted && _teamDirty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Retry or discard the unsaved entry first.')));
+      }
+      return false;
+    }
+    return true;
   }
 
   void _continueInvite() {
@@ -229,6 +235,7 @@ class _MainShellState extends State<MainShell> {
                           key: ValueKey(_team!.id),
                           widget.store,
                           _team!,
+                          onReady: (tryLeave) => _tryLeave = tryLeave,
                           onDirty: (dirty) {
                             if (_team == null) return;
                             _teamDirty = dirty;
@@ -238,9 +245,12 @@ class _MainShellState extends State<MainShell> {
                               });
                             }
                           },
-                          onClose: () {
+                          onClose: () async {
+                            if (!await _guardLeave()) return;
+                            if (!mounted) return;
                             widget.store.selectSharedLog(null);
                             _teamDirty = false;
+                            _tryLeave = null;
                             setState(() => _team = null);
                             WidgetsBinding.instance.addPostFrameCallback((_) {
                               if (mounted) _continueInvite();
@@ -269,6 +279,12 @@ class _MainShellState extends State<MainShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) {
+          if (_team != null && (i == 1 || i == 2)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Tap My log for this phone’s own trends and calendar.')),
+            );
+            return;
+          }
           // Coming back to Today from the tab bar shows today again.
           if (i == 0 && _tab != 0) _day.value = dateOnly(widget.store.now());
           setState(() => _tab = i);

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -5,8 +7,11 @@ import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
 import '../models/family.dart';
+import '../models/live_timer.dart';
+import '../models/trends.dart';
 import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
+import '../sheets/entry_sheet_scaffold.dart';
 import '../sync/api_client.dart';
 import '../sync/sync_service.dart';
 import '../widgets/timeline.dart';
@@ -44,7 +49,7 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
 Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog log) async {
   final open = store.onOpenTeam;
   if (open != null) {
-    open(log);
+    await open(log);
     return;
   }
   store.selectSharedLog(log.id);
@@ -53,7 +58,7 @@ Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog l
 }
 
 class SharedLogScreen extends StatefulWidget {
-  const SharedLogScreen(this.account, this.log, {super.key, this.onClose, this.onDirty});
+  const SharedLogScreen(this.account, this.log, {super.key, this.onClose, this.onDirty, this.onReady});
   final FeedingStore account;
   final SharedLog log;
 
@@ -62,6 +67,9 @@ class SharedLogScreen extends StatefulWidget {
 
   /// True while an entry is saved on this screen and not yet on the server.
   final ValueChanged<bool>? onDirty;
+
+  /// The shell calls the given function before leaving this baby.
+  final void Function(Future<bool> Function() tryLeave)? onReady;
 
   @override
   State<SharedLogScreen> createState() => _SharedLogScreenState();
@@ -72,10 +80,49 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
   bool _busy = true;
   String? _error;
 
+  String get _timerKey => 'familyTimer:${widget.account.userId}:${widget.log.id}';
+
   @override
   void initState() {
     super.initState();
-    _log.adoptBaby(widget.log.id, widget.log.name).then((_) => _sync());
+    widget.onReady?.call(_tryLeave);
+    _log.addListener(_onLog);
+    _boot();
+  }
+
+  @override
+  void dispose() {
+    _log.removeListener(_onLog);
+    super.dispose();
+  }
+
+  Future<void> _boot() async {
+    await _log.adoptBaby(widget.log.id, widget.log.name);
+    final raw = readTabValue(_timerKey);
+    if (raw != null) {
+      try {
+        final timer = LiveTimer.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+        if (timer != null) await _log.setLiveTimer(timer);
+      } catch (_) {}
+    }
+    await _sync();
+  }
+
+  void _onLog() {
+    final timer = _log.liveTimer;
+    writeTabValue(_timerKey, timer == null ? null : jsonEncode(timer.toJson()));
+    if (mounted) setState(() {});
+  }
+
+  /// False when an unsaved entry or a timer the person kept should stay.
+  Future<bool> _tryLeave() async {
+    if (!mounted) return true;
+    if (_log.outbox.isNotEmpty) return false;
+    if (_log.liveTimer == null) return true;
+    final discard = await confirmDiscardTimer(context);
+    if (discard != true || !mounted) return false;
+    await _log.setLiveTimer(null);
+    return true;
   }
 
   Future<void> _sync() async {
@@ -145,6 +192,7 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
         ),
         body: Column(children: [
           Text(permissions[widget.log.canEdit]!),
+          if (_log.liveTimer case final timer?) Text('Timing ${formatClock(timer.totalAt(widget.account.now()))}'),
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) ...[
             Text(_error!),

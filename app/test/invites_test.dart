@@ -8,7 +8,9 @@ import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/family.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:baby_feed_tracker/screens/login_screen.dart';
+import 'package:baby_feed_tracker/models/live_timer.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
+import 'package:baby_feed_tracker/screens/shared_log_screen.dart';
 import 'package:baby_feed_tracker/screens/profile_screen.dart';
 import 'package:baby_feed_tracker/sheets/invite_sheet.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
@@ -39,6 +41,7 @@ void main() {
   tearDown(() {
     saveInvite(null);
     writeTabValue('sharedLog:user-1', null);
+    writeTabValue('familyTimer:user-1:bea', null);
   });
 
   test('both share actions preserve the exact link and non-ASCII message', () {
@@ -418,10 +421,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
     await tester.pumpAndSettle();
     expect(find.text('Bea'), findsOneWidget);
-    await tester.tap(find.text('Profile'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Sam'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Sam'));
+    await openSharedLog(tester.element(find.byType(MainShell)), store, store.sharedLogs.firstWhere((log) => log.id == 'sam'));
     await tester.pumpAndSettle();
     expect(find.text('Sam'), findsOneWidget);
     for (final label in ['Add an entry', 'Bottle feeding']) {
@@ -504,10 +504,7 @@ void main() {
     expect(saves, 1);
     expect(pendingInvite, '/j/$code');
     expect(store.activeSharedId, 'bea');
-    await tester.tap(find.text('Profile'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Sam'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Sam'));
+    await openSharedLog(tester.element(find.byType(MainShell)), store, store.sharedLogs.firstWhere((log) => log.id == 'sam'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Not saved'), findsOneWidget);
     expect(store.activeSharedId, 'bea');
@@ -539,24 +536,16 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('Bea'), findsOneWidget);
-    await tester.tap(find.text('Profile'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
-    await tester.pump();
-    await tester.tap(find.text('Sam'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await openSharedLog(tester.element(find.byType(MainShell)), store, store.sharedLogs.firstWhere((log) => log.id == 'sam'));
+    await tester.pumpAndSettle();
     for (final label in ['Add an entry', 'Bottle feeding']) {
       await tester.tap(find.text(label));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
     }
     await tester.tap(find.byTooltip('More'));
     await tester.pump();
     await tester.tap(find.text('Save'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Not saved'), findsOneWidget);
     beaEntries.complete();
     await tester.pump();
@@ -565,6 +554,38 @@ void main() {
     await tester.pump();
     expect(find.text('Join a family?'), findsNothing);
     expect(find.textContaining('Not saved'), findsOneWidget);
+  });
+
+  testWidgets('a kept family timer is still there when that baby opens again', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    store.selectSharedLog('bea');
+    writeTabValue(
+      'familyTimer:user-1:bea',
+      jsonEncode(LiveTimer(type: EntryType.breast, start: testNow, running: TimerSide.left, runningSince: testNow).toJson()),
+    );
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.url.path.endsWith('/invites')) {
+        return json({
+          'invites': [],
+          'shared': [
+            {'id': 'bea', 'name': 'Bea', 'can_edit': true},
+            {'id': 'sam', 'name': 'Sam', 'can_edit': true},
+          ],
+        });
+      }
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Timing'), findsOneWidget);
+    await openSharedLog(tester.element(find.byType(MainShell)), store, store.sharedLogs.firstWhere((log) => log.id == 'sam'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this timer?'), findsOneWidget);
+    await tester.tap(find.text('Keep timing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bea'), findsOneWidget);
+    expect(readTabValue('familyTimer:user-1:bea'), isNotNull);
   });
 
   test('two family calls share a single session refresh', () async {

@@ -54,7 +54,7 @@ class MetaEntries extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-/// Device-only files, such as the baby's photo. Never synced.
+/// Files, such as the baby's photo. The sync service sends that one itself.
 class LocalBlobs extends Table {
   TextColumn get key => text()();
   BlobColumn get data => blob()();

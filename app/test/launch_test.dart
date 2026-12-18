@@ -102,6 +102,9 @@ void main() {
         if (req.url.path == '/v1/babies/$existing/appointments') {
           return http.Response(jsonEncode({'appointments': [], 'sync_token': 7}), 200);
         }
+        if (req.url.path == '/v1/babies/$existing/photo') {
+          return http.Response(jsonEncode({'photo': null, 'version': 0}), 200);
+        }
         return http.Response('unexpected', 500);
       }),
     );

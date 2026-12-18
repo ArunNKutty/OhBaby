@@ -57,6 +57,7 @@ class RecoveryServer {
       }
       if (path.endsWith('/entries')) return ok({'entries': [], 'sync_token': 1});
       if (path.endsWith('/appointments')) return ok({'appointments': [], 'sync_token': 1});
+      if (path.endsWith('/photo')) return ok({'photo': null, 'version': 0});
     }
     if (request.method == 'POST' && request.url.path.endsWith('/invites')) {
       posts.add(request);

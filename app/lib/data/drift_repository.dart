@@ -43,8 +43,8 @@ class DriftFeedingRepository implements FeedingRepository {
     return Entry(
       id: row.id,
       type: type,
-      start: DateTime.parse(row.startIso),
-      end: DateTime.parse(row.endIso),
+      start: DateTime.parse(row.startIso).toLocal(),
+      end: DateTime.parse(row.endIso).toLocal(),
       leftDuration: Duration(milliseconds: row.leftMs),
       rightDuration: Duration(milliseconds: row.rightMs),
       endSide: row.endSide == null ? null : BreastSide.values.asNameMap()[row.endSide!],
@@ -65,8 +65,8 @@ class DriftFeedingRepository implements FeedingRepository {
   EntriesCompanion _companion(Entry e) => EntriesCompanion.insert(
         id: e.id,
         type: e.type.name,
-        startIso: e.start.toIso8601String(),
-        endIso: e.end.toIso8601String(),
+        startIso: e.start.toUtc().toIso8601String(),
+        endIso: e.end.toUtc().toIso8601String(),
         leftMs: Value(e.leftDuration.inMilliseconds),
         rightMs: Value(e.rightDuration.inMilliseconds),
         endSide: Value(e.endSide?.name),

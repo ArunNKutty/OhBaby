@@ -190,15 +190,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   children: [
                     Semantics(
-                      button: true,
-                      label: store.babyPhoto == null ? 'Add a photo' : 'Change photo',
+                      button: store.canEdit,
+                      label: !store.canEdit ? "Baby's photo" : store.babyPhoto == null ? 'Add a photo' : 'Change photo',
                       excludeSemantics: true,
                       child: GestureDetector(
-                        onTap: _choosePhoto,
+                        onTap: store.canEdit ? _choosePhoto : null,
                         child: Stack(
                           children: [
                             BabyAvatar(photo: store.babyPhoto, size: 104),
-                            Positioned(
+                            if (store.canEdit) Positioned(
                               right: -2,
                               bottom: -2,
                               child: Container(
@@ -215,7 +215,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Text(store.babyName, style: textTheme.headlineSmall, textAlign: TextAlign.center),
                     if (birth != null) Text(ageLabel(birth, now), style: textTheme.bodyMedium),
                     const SizedBox(height: 4),
-                    Text('Photo stays on this phone', style: textTheme.bodySmall?.copyWith(color: c.muted)),
+                    Text('Your family sees this photo', style: textTheme.bodySmall?.copyWith(color: c.muted)),
                     const SizedBox(height: 12),
                     const Divider(),
                     _ProfileRow(label: 'Name', value: store.babyName, onTap: store.canEdit ? _editName : null),

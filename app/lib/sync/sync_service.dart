@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
@@ -60,6 +61,7 @@ class SyncService {
       await _pull(api);
       await _pushAppointments(api);
       await _pullAppointments(api);
+      await _syncPhoto(api);
       await _flushEvents(api);
       store.setSyncResult(at: DateTime.now());
     } on ApiException catch (e) {
@@ -348,6 +350,35 @@ class SyncService {
       (json['appointments'] as List<dynamic>).cast<Map<String, dynamic>>(),
       syncToken: '${json['sync_token']}',
     );
+  }
+
+  Future<void> _syncPhoto(ApiClient api) async {
+    final path = '/v1/babies/${store.babyId}/photo';
+    Future<void> send() async {
+      final sent = store.babyPhoto;
+      try {
+        final res = await _authed(api, 'PUT', path, body: {'photo': sent == null ? null : base64Encode(sent)});
+        // Changed again while it was on its way: the new photo still waits.
+        if (!identical(store.babyPhoto, sent)) return;
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        await store.markPhotoSynced((json['version'] as num?)?.toInt() ?? 0);
+      } on ApiException catch (e) {
+        if (!_refused(e)) rethrow;
+        await store.markPhotoSynced(-1); // The next sync brings back the server's.
+      }
+    }
+
+    if (store.photoDirty && store.canEdit) return send();
+    final res = await _authed(api, 'GET', path, query: {'have': '${max(store.photoVersion, 0)}'});
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    final version = (json['version'] as num?)?.toInt() ?? 0;
+    if (store.photoDirty && store.canEdit) return; // Changed meanwhile.
+    if (version != store.photoVersion) {
+      final photo = json['photo'] as String?;
+      await store.applyPhotoFromServer(photo == null ? null : base64Decode(photo), version);
+    } else if (version == 0 && store.babyPhoto != null && !store.onTeam) {
+      await send(); // Added before photos were shared, so only this phone has it.
+    }
   }
 
   Future<void> _flushEvents(ApiClient api) async {

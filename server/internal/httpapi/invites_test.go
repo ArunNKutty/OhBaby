@@ -124,6 +124,17 @@ func TestFamilyInvite(t *testing.T) {
 	call("DELETE", appointment+"?at=2026-12-14T10:00:00Z", editor, "", 200)
 	call("POST", invites, editor, body, 404)
 
+	// The photo is shared too. Only those who can edit may change it.
+	photo := path + "/photo"
+	call("PUT", photo, viewer, `{"photo":"aGVsbG8="}`, 403)
+	call("PUT", photo, editor, `{"photo":"not base64"}`, 400)
+	call("PUT", photo, editor, `{"photo":"`+strings.Repeat("AAAA", 500_001)+`"}`, 400)
+	call("PUT", photo, editor, `{"photo":"aGVsbG8="}`, 200)
+	if got := call("GET", photo+"?have=0", viewer, "", 200); !strings.Contains(got, `"photo":"aGVsbG8="`) {
+		t.Fatalf("viewer did not get the photo: %s", got)
+	}
+	call("GET", photo+"?have=0", newFamily(t, s, db, newID(), newID()), "", 404)
+
 	// A person belongs to one family: another invite is refused until they leave.
 	otherBaby := newID()
 	owner2 := newFamily(t, s, db, newID(), otherBaby)

@@ -200,6 +200,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{2, "migrations/002_appointments.sql"},
 		{3, "migrations/003_invites.sql"},
 		{4, "migrations/004_team_members.sql"},
+		{5, "migrations/005_shared_data.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {

@@ -108,19 +108,19 @@ class _MainShellState extends State<MainShell> {
       }
     } catch (_) {
       failed = true;
-    } finally {
-      if (!mounted || !_restoring) return;
-      setState(() {
-        _restoreFailed = failed;
-        if (!failed) _restoring = false;
-      });
     }
+    if (!mounted || !_restoring) return;
+    setState(() {
+      _restoreFailed = failed;
+      if (!failed) _restoring = false;
+    });
   }
 
   void _continueInvite() {
     if (_teamDirty || pendingInvite == null || !mounted) return;
     final invite = takeInvite();
     if (invite == null) return;
+    widget.store.selectSharedLog(null);
     setState(() => _team = null);
     _handleInvite(invite);
   }
@@ -230,6 +230,7 @@ class _MainShellState extends State<MainShell> {
                           widget.store,
                           _team!,
                           onDirty: (dirty) {
+                            if (_team == null) return;
                             _teamDirty = dirty;
                             if (!dirty) {
                               WidgetsBinding.instance.addPostFrameCallback((_) {

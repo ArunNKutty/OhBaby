@@ -478,6 +478,7 @@ void main() {
           'invites': [],
           'shared': [
             {'id': 'bea', 'name': 'Bea', 'can_edit': true},
+            {'id': 'sam', 'name': 'Sam', 'can_edit': true},
           ],
         });
       }
@@ -500,6 +501,13 @@ void main() {
     expect(find.textContaining('Not saved'), findsOneWidget);
     expect(saves, 1);
     expect(pendingInvite, '/j/$code');
+    expect(store.activeSharedId, 'bea');
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sam'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not saved'), findsOneWidget);
+    expect(store.activeSharedId, 'bea');
   });
 
   test('two family calls share a single session refresh', () async {

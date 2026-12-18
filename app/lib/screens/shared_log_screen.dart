@@ -42,12 +42,12 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
 }
 
 Future<void> openSharedLog(BuildContext context, FeedingStore store, SharedLog log) async {
-  store.selectSharedLog(log.id);
   final open = store.onOpenTeam;
   if (open != null) {
     open(log);
     return;
   }
+  store.selectSharedLog(log.id);
   await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SharedLogScreen(store, log)));
   if (store.activeSharedId == log.id) store.selectSharedLog(null);
 }
@@ -81,6 +81,7 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
   Future<void> _sync() async {
     if (!mounted) return;
     setState(() => _busy = true);
+    var closed = false;
     try {
       await SyncService(widget.account).syncShared(_log);
       _error = null;
@@ -90,12 +91,13 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
           widget.account.setSharedLogs(widget.account.sharedLogs.where((log) => log.id != widget.log.id).toList());
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This log is no longer shared with you.')));
           _close();
+          closed = true;
         }
         return;
       }
       _error = _log.outbox.isEmpty ? 'Could not load this log.' : 'Not saved. Retry before leaving or your edits will be lost.';
     } finally {
-      widget.onDirty?.call(_log.outbox.isNotEmpty);
+      if (!closed) widget.onDirty?.call(_log.outbox.isNotEmpty);
       if (mounted) setState(() => _busy = false);
     }
   }

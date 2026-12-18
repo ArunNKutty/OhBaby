@@ -131,6 +131,10 @@ func (s *Server) updateBaby(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
 	}
+	if errors.Is(err, store.ErrForbidden) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "update_failed"})
 		return
@@ -157,6 +161,10 @@ func (s *Server) listEntries(w http.ResponseWriter, r *http.Request) {
 	list, next, err := s.store.EntriesSince(r.Context(), userID, babyID, since)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		return
+	}
+	if errors.Is(err, store.ErrForbidden) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
 		return
 	}
 	if err != nil {
@@ -193,6 +201,10 @@ func (s *Server) putEntry(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
 	}
+	if errors.Is(err, store.ErrForbidden) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "conflict"})
 		return
@@ -215,6 +227,10 @@ func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request) {
 	saved, err := s.store.DeleteEntry(r.Context(), userID, babyID, entryID, time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		return
+	}
+	if errors.Is(err, store.ErrForbidden) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
 		return
 	}
 	if err != nil {

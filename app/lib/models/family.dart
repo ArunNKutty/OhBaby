@@ -45,15 +45,5 @@ String? inviteCode(String input) {
   return RegExp(r'^(?:/j/)?([A-Za-z0-9_-]{22})$').firstMatch(path)?.group(1);
 }
 
-class SharedLog {
-  SharedLog.fromJson(Map<String, dynamic> json)
-      : id = json['id'] as String,
-        name = json['name'] as String,
-        canEdit = json['can_edit'] as bool;
-
-  final String id;
-  final String name;
-  final bool canEdit;
-}
-
-typedef Family = ({List<FamilyInvite> invites, List<SharedLog> shared});
+/// The people invited to the baby, and whether the account is its owner or a member.
+typedef Family = ({List<FamilyInvite> invites, String role});

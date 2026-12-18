@@ -54,3 +54,51 @@ func TestInviteExpiryAndConcurrentClaim(t *testing.T) {
 		t.Fatalf("expected one successful claim, got %v and %v", first, second)
 	}
 }
+
+// Accepted invites from before members existed become members when the
+// database is upgraded, and the upgrade can be repeated.
+func TestMembersFromEarlierInvites(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "family.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	owner, baby, guest := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, id := range []string{owner, guest} {
+		if err := db.CreateUser(ctx, id, id+"@example.com", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.CreateBaby(ctx, owner, baby, "Ada", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateInvite(ctx, owner, baby, Invite{Code: "code", Name: "Sam", Relationship: "Partner", CanEdit: false}); err != nil {
+		t.Fatal(err)
+	}
+	// The state before this version: accepted, but not a member.
+	if err := db.exec(ctx, `UPDATE family_invites SET accepted_by = ? WHERE code = 'code'`, guest); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.exec(ctx, `DELETE FROM schema_migrations WHERE version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := db.migrate(ctx); err != nil {
+			t.Fatalf("upgrade %d: %v", i, err)
+		}
+		list, err := db.ListBabies(ctx, guest)
+		if err != nil || len(list) != 1 || list[0].ID != baby || list[0].Role != "partner" || list[0].CanEdit {
+			t.Fatalf("upgrade %d: %+v %v", i, list, err)
+		}
+		if err := db.access(ctx, guest, baby, true); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("a viewer must not write: %v", err)
+		}
+		if err := db.exec(ctx, `DELETE FROM schema_migrations WHERE version = 4`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.access(ctx, owner, baby, true); err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+}

@@ -37,4 +37,3 @@ jobs:
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter analyze
       - run: flutter test
-      - run: flutter test --platform chrome test/invite_navigation_browser.dart

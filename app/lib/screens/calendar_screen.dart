@@ -39,20 +39,28 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   void _edit(Appointment a) => showAppointmentSheet(context, widget.store, existing: a);
 
+  /// A viewer in a family can look at appointments, not change them.
+  VoidCallback? _opens(Appointment a) => widget.store.canEdit ? () => _edit(a) : null;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-appointment',
-        onPressed: () => showAppointmentSheet(context, widget.store, day: _day),
-        backgroundColor: c.primary,
-        foregroundColor: c.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        icon: const Icon(Icons.add),
-        label: const Text('Add appointment', style: TextStyle(fontSize: 16)),
+      floatingActionButton: ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) => widget.store.canEdit
+            ? FloatingActionButton.extended(
+                heroTag: 'add-appointment',
+                onPressed: () => showAppointmentSheet(context, widget.store, day: _day),
+                backgroundColor: c.primary,
+                foregroundColor: c.onPrimary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                icon: const Icon(Icons.add),
+                label: const Text('Add appointment', style: TextStyle(fontSize: 16)),
+              )
+            : const SizedBox.shrink(),
       ),
       body: ListenableBuilder(
         listenable: widget.store,
@@ -92,7 +100,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       if (onDay.isEmpty)
                         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Nothing planned.', style: textTheme.bodyMedium))
                       else
-                        for (final a in onDay) AppointmentRow(appointment: a, now: now, onTap: () => _edit(a)),
+                        for (final a in onDay) AppointmentRow(appointment: a, now: now, onTap: _opens(a)),
                     ],
                   ),
                 ),
@@ -100,12 +108,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
               if (upcoming.isNotEmpty)
                 _Section(
                   label: 'Upcoming',
-                  child: _Rows([for (final a in upcoming) AppointmentRow(appointment: a, now: now, showDate: true, onTap: () => _edit(a))]),
+                  child: _Rows([for (final a in upcoming) AppointmentRow(appointment: a, now: now, showDate: true, onTap: _opens(a))]),
                 ),
               if (past.isNotEmpty)
                 _Section(
                   label: 'Past visits',
-                  child: _Rows([for (final a in past) PastVisitRow(appointment: a, onTap: () => _edit(a))]),
+                  child: _Rows([for (final a in past) PastVisitRow(appointment: a, onTap: _opens(a))]),
                 ),
             ],
           );

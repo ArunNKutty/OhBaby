@@ -65,7 +65,9 @@ class AppointmentRow extends StatelessWidget {
 
   final Appointment appointment;
   final DateTime now;
-  final VoidCallback onTap;
+
+  /// Null when this account may only look: no editing, no prompt for notes.
+  final VoidCallback? onTap;
 
   /// False in a list that is already about one day.
   final bool showDate;
@@ -90,25 +92,24 @@ class AppointmentRow extends StatelessWidget {
                 children: [
                   Text(a.title, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: over ? c.muted : null)),
                   Text(_joined([DateFormat(showDate ? 'EEE d MMM · HH:mm' : 'HH:mm').format(a.start), withAndPlace(a)]), style: muted),
-                  if (over)
-                    if (a.visitNotes.isEmpty)
-                      const _AddVisitNotes()
-                    else
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.edit_note, size: 16, color: c.muted),
-                            const SizedBox(width: 6),
-                            Expanded(child: Text(a.visitNotes, maxLines: 2, overflow: TextOverflow.ellipsis, style: muted)),
-                          ],
-                        ),
+                  if (over && a.visitNotes.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.edit_note, size: 16, color: c.muted),
+                          const SizedBox(width: 6),
+                          Expanded(child: Text(a.visitNotes, maxLines: 2, overflow: TextOverflow.ellipsis, style: muted)),
+                        ],
                       ),
+                    )
+                  else if (over && onTap != null)
+                    const _AddVisitNotes(),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, color: c.muted),
+            if (onTap != null) Icon(Icons.chevron_right, color: c.muted),
           ],
         ),
       ),
@@ -121,7 +122,7 @@ class PastVisitRow extends StatelessWidget {
   const PastVisitRow({super.key, required this.appointment, required this.onTap});
 
   final Appointment appointment;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -143,13 +144,13 @@ class PastVisitRow extends StatelessWidget {
                 Text(DateFormat('d MMM').format(a.start), style: muted),
               ],
             ),
-            if (a.visitNotes.isEmpty)
-              const _AddVisitNotes()
-            else
+            if (a.visitNotes.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(a.visitNotes, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.ink)),
-              ),
+              )
+            else if (onTap != null)
+              const _AddVisitNotes(),
             if (details.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(details, style: muted)),
           ],
         ),

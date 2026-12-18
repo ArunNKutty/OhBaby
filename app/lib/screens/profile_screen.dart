@@ -218,12 +218,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Text('Photo stays on this phone', style: textTheme.bodySmall?.copyWith(color: c.muted)),
                     const SizedBox(height: 12),
                     const Divider(),
-                    _ProfileRow(label: 'Name', value: store.babyName, onTap: _editName),
+                    _ProfileRow(label: 'Name', value: store.babyName, onTap: store.canEdit ? _editName : null),
                     const Divider(),
                     _ProfileRow(
                       label: 'Date of birth',
                       value: birth == null ? 'Add' : DateFormat('d MMM y').format(birth),
-                      onTap: _editBirthDate,
+                      onTap: store.canEdit ? _editBirthDate : null,
                     ),
                   ],
                 ),
@@ -310,7 +310,8 @@ class _ProfileRow extends StatelessWidget {
 
   final String label;
   final String value;
-  final VoidCallback onTap;
+  /// Null when this account may only look.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +325,7 @@ class _ProfileRow extends StatelessWidget {
             Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
             Flexible(child: Text(value, style: TextStyle(color: c.muted, fontSize: 16), overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 4),
-            Icon(Icons.chevron_right, color: c.ink),
+            if (onTap != null) Icon(Icons.chevron_right, color: c.ink),
           ],
         ),
       ),

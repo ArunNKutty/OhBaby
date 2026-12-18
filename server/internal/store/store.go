@@ -34,6 +34,9 @@ var migrationFS embed.FS
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("conflict")
+
+	// ErrForbidden is a member who may only look, not change.
+	ErrForbidden = errors.New("forbidden")
 )
 
 // Entry is one thing logged for a baby: a feed, a pump session, a diaper,
@@ -69,6 +72,7 @@ type Baby struct {
 	Name      string    `json:"name"`
 	BirthDate *string   `json:"birth_date"`
 	Role      string    `json:"role"`
+	CanEdit   bool      `json:"can_edit"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -195,6 +199,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{1, "migrations/001_init.sql"},
 		{2, "migrations/002_appointments.sql"},
 		{3, "migrations/003_invites.sql"},
+		{4, "migrations/004_team_members.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {
@@ -367,7 +372,7 @@ func (s *Store) CreateBaby(ctx context.Context, userID, babyID, name string, bir
 		return Baby{}, err
 	}
 	if role != "" {
-		if name != "" {
+		if name != "" && s.access(ctx, userID, babyID, true) == nil {
 			if err := s.exec(ctx, `UPDATE babies SET name = ? WHERE id = ?`, name, babyID); err != nil {
 				return Baby{}, err
 			}
@@ -409,15 +414,32 @@ func (s *Store) role(ctx context.Context, userID, babyID string) (string, error)
 	return role, err
 }
 
+// access checks that the user is a member of the baby, and for a change, that
+// they may make one. Owners always may.
+func (s *Store) access(ctx context.Context, userID, babyID string, write bool) error {
+	var canEdit bool
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(can_edit, TRUE) FROM memberships WHERE user_id = ? AND baby_id = ?`, userID, babyID).Scan(&canEdit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if write && !canEdit {
+		return ErrForbidden
+	}
+	return nil
+}
+
 func (s *Store) GetBaby(ctx context.Context, userID, babyID string) (Baby, error) {
 	var b Baby
 	var birth sql.NullTime
 	var idCol dbID
 	err := s.db.QueryRowContext(ctx, `
-		SELECT b.id, b.name, b.birth_date, b.created_at, m.role
+		SELECT b.id, b.name, b.birth_date, b.created_at, m.role, coalesce(m.can_edit, TRUE)
 		FROM babies b
 		JOIN memberships m ON m.baby_id = b.id
-		WHERE b.id = ? AND m.user_id = ?`, babyID, userID).Scan(&idCol, &b.Name, &birth, &b.CreatedAt, &b.Role)
+		WHERE b.id = ? AND m.user_id = ?`, babyID, userID).Scan(&idCol, &b.Name, &birth, &b.CreatedAt, &b.Role, &b.CanEdit)
 	b.ID = string(idCol)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Baby{}, ErrNotFound
@@ -434,11 +456,11 @@ func (s *Store) GetBaby(ctx context.Context, userID, babyID string) (Baby, error
 
 func (s *Store) ListBabies(ctx context.Context, userID string) ([]Baby, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT b.id, b.name, b.birth_date, b.created_at, m.role
+		SELECT b.id, b.name, b.birth_date, b.created_at, m.role, coalesce(m.can_edit, TRUE)
 		FROM babies b
 		JOIN memberships m ON m.baby_id = b.id
 		WHERE m.user_id = ?
-		ORDER BY b.created_at`, userID)
+		ORDER BY CASE WHEN m.role = 'partner' THEN 0 ELSE 1 END, b.created_at`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +470,7 @@ func (s *Store) ListBabies(ctx context.Context, userID string) ([]Baby, error) {
 		var b Baby
 		var birth sql.NullTime
 		var idCol dbID
-		if err := rows.Scan(&idCol, &b.Name, &birth, &b.CreatedAt, &b.Role); err != nil {
+		if err := rows.Scan(&idCol, &b.Name, &birth, &b.CreatedAt, &b.Role, &b.CanEdit); err != nil {
 			return nil, err
 		}
 		b.ID = string(idCol)
@@ -464,7 +486,7 @@ func (s *Store) ListBabies(ctx context.Context, userID string) ([]Baby, error) {
 // UpdateBaby changes the name and, when setBirth is true, the birth date
 // (nil clears it). A nil name leaves the name as it is.
 func (s *Store) UpdateBaby(ctx context.Context, userID, babyID string, name *string, setBirth bool, birth *string) (Baby, error) {
-	if _, err := s.role(ctx, userID, babyID); err != nil {
+	if err := s.access(ctx, userID, babyID, true); err != nil {
 		return Baby{}, err
 	}
 	if name != nil {
@@ -485,7 +507,7 @@ const entryColumns = `id, baby_id, type, start_utc, end_utc, utc_offset_min, lef
 	created_by, updated_at, deleted_at, change_no`
 
 func (s *Store) UpsertEntry(ctx context.Context, userID string, e Entry) (Entry, error) {
-	if err := s.entryAccess(ctx, userID, e.BabyID, true); err != nil {
+	if err := s.access(ctx, userID, e.BabyID, true); err != nil {
 		return Entry{}, err
 	}
 	existing, err := s.getEntry(ctx, e.ID)
@@ -538,7 +560,7 @@ func (s *Store) UpsertEntry(ctx context.Context, userID string, e Entry) (Entry,
 }
 
 func (s *Store) DeleteEntry(ctx context.Context, userID, babyID, entryID string, at time.Time) (Entry, error) {
-	if _, err := s.role(ctx, userID, babyID); err != nil {
+	if err := s.access(ctx, userID, babyID, true); err != nil {
 		return Entry{}, err
 	}
 	existing, err := s.getEntry(ctx, entryID)
@@ -561,7 +583,7 @@ func (s *Store) DeleteEntry(ctx context.Context, userID, babyID, entryID string,
 
 // EntriesSince returns the baby's changes after the sync token, deletions included.
 func (s *Store) EntriesSince(ctx context.Context, userID, babyID string, since int64) ([]Entry, int64, error) {
-	if err := s.entryAccess(ctx, userID, babyID, false); err != nil {
+	if err := s.access(ctx, userID, babyID, false); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+`

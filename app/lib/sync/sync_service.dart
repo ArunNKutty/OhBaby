@@ -18,11 +18,9 @@ class SyncService {
   Future<Family> family() async {
     final res = await _authed(store.api!, 'GET', '/v1/babies/${store.babyId}/invites');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final shared = (data['shared'] as List).cast<Map<String, dynamic>>().map(SharedLog.fromJson).toList();
-    store.setSharedLogs(shared);
     return (
       invites: (data['invites'] as List).cast<Map<String, dynamic>>().map(FamilyInvite.fromJson).toList(),
-      shared: shared,
+      role: data['role'] as String? ?? 'owner',
     );
   }
 
@@ -39,19 +37,17 @@ class SyncService {
     await _authed(store.api!, 'DELETE', '/v1/babies/${store.babyId}/invites/$id');
   }
 
-  Future<SharedLog> acceptInvite(String code) async {
-    final res = await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
-    final joined = SharedLog.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-    store.setSharedLogs([joined, ...store.sharedLogs.where((log) => log.id != joined.id)]);
-    return joined;
-  }
-
-  // Authenticate with the signed-in account, but keep shared edits and the
-  // pull cursor in a separate, in-memory log, never in the personal outbox.
-  Future<void> syncShared(FeedingStore log) async {
-    final api = store.api!;
-    await _push(api, log);
-    await _pull(api, log);
+  /// Joins the family, and then this phone shows its baby: the same sync that
+  /// runs every minute makes the switch, here and now. Returns whether it did;
+  /// without a connection it happens at the next sync.
+  Future<bool> acceptInvite(String code) async {
+    await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
+    // A sync that is running may not know about the new member yet.
+    for (var i = 0; store.syncing && i < 300; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await (store.performSync ?? syncNow)();
+    return store.onTeam;
   }
 
   Future<void> syncNow() async {
@@ -61,8 +57,8 @@ class SyncService {
     store.setSyncing(true);
     try {
       await _ensureBaby(api);
-      await _push(api, store);
-      await _pull(api, store);
+      await _push(api);
+      await _pull(api);
       await _pushAppointments(api);
       await _pullAppointments(api);
       await _flushEvents(api);
@@ -163,6 +159,25 @@ class SyncService {
     final res = await _authed(api, 'GET', '/v1/babies');
     final babies = ((jsonDecode(res.body) as Map<String, dynamic>)['babies'] as List<dynamic>? ?? const [])
         .cast<Map<String, dynamic>>();
+    // A family the account joined is its baby: everyone in it shares one log.
+    final team = babies.where((b) => b['role'] == 'partner').firstOrNull;
+    if (team != null && team['id'] != store.babyId) {
+      // Anything on this phone not yet sent belongs to the account's own baby.
+      // Send it while that is still the baby, then show the family's.
+      if (!store.onTeam) {
+        await _push(api);
+        await _pushAppointments(api);
+      }
+      await store.switchBaby(team['id'] as String, team['name'] as String? ?? '',
+          birthDate: team['birth_date'] as String?, team: true, canEdit: team['can_edit'] != false);
+      return;
+    }
+    if (team == null && store.onTeam) {
+      // Access to the family ended: back to the account's own baby, or a new one.
+      final own = babies.firstOrNull;
+      await store.switchBaby(own?['id'] as String? ?? store.newId(), own?['name'] as String? ?? '',
+          birthDate: own?['birth_date'] as String?, team: false);
+    }
     final mine = babies.where((b) => b['id'] == store.babyId).firstOrNull;
     if (mine == null && babies.isNotEmpty) {
       final first = babies.first;
@@ -179,6 +194,7 @@ class SyncService {
       await store.markBabySynced();
       return;
     }
+    await store.setBabyAccess(team: mine['role'] == 'partner', canEdit: mine['can_edit'] != false);
     if (store.babyDirty) {
       await _authed(api, 'PATCH', '/v1/babies/${store.babyId}', body: {
         'name': store.babyName,
@@ -196,7 +212,7 @@ class SyncService {
   String _isoDate(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  Future<void> _push(ApiClient api, FeedingStore store) async {
+  Future<void> _push(ApiClient api) async {
     final pending = Map<String, String>.of(store.outbox);
     for (final entry in pending.entries) {
       if (entry.value == saveAppointmentOp || entry.value.startsWith(deleteAppointmentOp)) continue;
@@ -228,7 +244,7 @@ class SyncService {
     }
   }
 
-  Future<void> _pull(ApiClient api, FeedingStore store) async {
+  Future<void> _pull(ApiClient api) async {
     final since = store.syncToken ?? '0';
     final res = await _authed(
       api,

@@ -26,7 +26,7 @@ type Appointment struct {
 // UpsertAppointment keeps the version with the latest UpdatedAt and returns it,
 // which is not the given one when the server already had a newer change.
 func (s *Store) UpsertAppointment(ctx context.Context, userID string, a Appointment) (Appointment, error) {
-	if _, err := s.role(ctx, userID, a.BabyID); err != nil {
+	if err := s.access(ctx, userID, a.BabyID, true); err != nil {
 		return Appointment{}, err
 	}
 	err := s.exec(ctx, `
@@ -63,7 +63,7 @@ func (s *Store) UpsertAppointment(ctx context.Context, userID string, a Appointm
 // returns what is stored then. The row stays, without its texts, so that other
 // phones hear about the delete.
 func (s *Store) DeleteAppointment(ctx context.Context, userID, babyID, id string, at time.Time) (Appointment, error) {
-	if _, err := s.role(ctx, userID, babyID); err != nil {
+	if err := s.access(ctx, userID, babyID, true); err != nil {
 		return Appointment{}, err
 	}
 	if err := s.exec(ctx, `
@@ -78,7 +78,7 @@ func (s *Store) DeleteAppointment(ctx context.Context, userID, babyID, id string
 
 // AppointmentsSince returns the baby's changes after the sync token, deletions included.
 func (s *Store) AppointmentsSince(ctx context.Context, userID, babyID string, since int64) ([]Appointment, int64, error) {
-	if _, err := s.role(ctx, userID, babyID); err != nil {
+	if err := s.access(ctx, userID, babyID, false); err != nil {
 		return nil, 0, err
 	}
 	list, err := s.queryAppointments(ctx, `baby_id = ? AND change_no > ? ORDER BY change_no`, babyID, since)

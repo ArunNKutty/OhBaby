@@ -82,7 +82,7 @@ func TestFamilyInvite(t *testing.T) {
 	pending, _ := create(body)
 	for _, who := range []string{viewer, editor} {
 		got := call("GET", invites, who, "", 200)
-		if strings.Contains(got, `"code"`) || !strings.Contains(got, `"role":"partner"`) || strings.Count(got, `"name":"Nisha"`) != 2 {
+		if strings.Contains(got, `"code"`) || !strings.Contains(got, `"role":"partner"`) || strings.Count(got, `"name":"Nisha"`) != 1 {
 			t.Fatalf("member's family list: %s", got)
 		}
 	}
@@ -128,6 +128,12 @@ func TestFamilyInvite(t *testing.T) {
 	var other store.Invite
 	_ = json.Unmarshal([]byte(otherInvite), &other)
 	call("POST", accept, viewer, fmt.Sprintf(`{"code":%q}`, other.Code), 409)
+
+	// Someone with members cannot join another family, so two people inviting
+	// each other do not swap logs.
+	var back store.Invite
+	_ = json.Unmarshal([]byte(call("POST", "/v1/babies/"+otherBaby+"/invites", owner2, body, 200)), &back)
+	call("POST", accept, owner, fmt.Sprintf(`{"code":%q}`, back.Code), 409)
 
 	// Removing access ends it everywhere, and the link cannot be used again.
 	call("DELETE", remove, owner, "", 200)

@@ -572,6 +572,43 @@ void main() {
     expect(store.babyPhoto, isNull);
   });
 
+  test('unsent changes go to the account’s own baby, not to a second new one', () async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: 'real-own');
+    await SyncService(store).syncNow();
+    expect(requests, isNot(contains('POST /v1/babies')));
+    expect(requests.where((r) => r.startsWith('PUT /v1/babies/real-own/entries/')), hasLength(1));
+    expect(store.babyId, 'owners-baby');
+  });
+
+  test('a change the server refuses is dropped, and syncing carries on', () async {
+    final store = await newStore();
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    await store.saveAppointment(Appointment(
+        id: 'a', kind: AppointmentKind.checkup, title: 'Mine', start: testNow.add(const Duration(days: 1)), updatedAt: testNow));
+    await store.setBabyName('Ada');
+    final requests = <String>[];
+    // Now view only: every change is refused.
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      requests.add('${req.method} ${req.url.path}');
+      if (req.url.path == '/v1/babies') return json({'babies': [teamBaby(canEdit: false)]});
+      if (req.method != 'GET') return http.Response('', 403);
+      if (req.url.path.endsWith('/entries')) return json({'entries': [ownersBottle()], 'sync_token': 4});
+      return json({'appointments': [visitJson()], 'sync_token': 3});
+    }));
+    await SyncService(store).syncNow();
+    expect(store.syncError, isNull);
+    expect(store.outbox, isEmpty);
+    expect(store.babyName, 'Bea');
+    expect(store.babyDirty, isFalse);
+    expect(store.entries.map((e) => e.amountMl), [250]);
+    expect(store.appointments.map((a) => a.title), ['2-month check-up']);
+    expect(requests, isNot(contains('PATCH /v1/babies/owners-baby')));
+  });
+
   testWidgets('joining without a connection still joins, and says when the log appears', (tester) async {
     phoneSize(tester);
     final store = await newStore();
@@ -602,7 +639,7 @@ void main() {
     await tester.enterText(find.byType(TextField), code);
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('already part of a family'), findsOneWidget);
+    expect(find.textContaining('already have a family'), findsOneWidget);
   });
 
   testWidgets('a member sees who is in the family, without anything to manage', (tester) async {

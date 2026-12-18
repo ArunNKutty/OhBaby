@@ -165,7 +165,13 @@ class SyncService {
       // Send it while that is still the baby, then show the family's. A change
       // made meanwhile is sent too: the switch waits until nothing is left.
       if (!store.onTeam) {
-        final onServer = babies.any((b) => b['id'] == store.babyId);
+        var onServer = babies.any((b) => b['id'] == store.babyId);
+        final own = babies.where((b) => b['role'] == 'owner').firstOrNull;
+        if (!onServer && own != null) {
+          // The account has a baby already: the unsent changes follow it.
+          await store.adoptBaby(own['id'] as String, own['name'] as String? ?? '', birthDate: own['birth_date'] as String?);
+          onServer = true;
+        }
         if (!onServer && (store.outbox.isNotEmpty || store.babyDirty)) {
           // The baby the unsent changes belong to is not on the server yet.
           await _authed(api, 'POST', '/v1/babies', body: {
@@ -210,13 +216,14 @@ class SyncService {
       return;
     }
     await store.setBabyAccess(team: mine['role'] == 'partner', canEdit: mine['can_edit'] != false);
-    if (store.babyDirty) {
+    if (store.babyDirty && store.canEdit) {
       await _patchBaby(api);
     } else {
       await store.applyBabyFromServer(
         name: mine['name'] as String? ?? '',
         birthDate: mine['birth_date'] as String?,
       );
+      if (store.babyDirty) await store.markBabySynced(); // A viewer's change is never sent.
     }
   }
 
@@ -235,6 +242,7 @@ class SyncService {
     final pending = Map<String, String>.of(store.outbox);
     for (final entry in pending.entries) {
       if (entry.value == saveAppointmentOp || entry.value.startsWith(deleteAppointmentOp)) continue;
+      try {
       if (entry.value == 'delete') {
         try {
           await _authed(
@@ -260,6 +268,12 @@ class SyncService {
         );
       }
       await store.ackOutbox(entry.key);
+      } on ApiException catch (e) {
+        if (!_refused(e)) rethrow;
+        await store.ackOutbox(entry.key);
+        await store.applyRemote(const [], deletedIds: {entry.key});
+        await store.setSyncToken('0'); // The pull brings back what the server has.
+      }
     }
   }
 
@@ -289,9 +303,14 @@ class SyncService {
     if (token != null) await store.setSyncToken(token.toString());
   }
 
+  /// View only now (403), or a record of another baby (409): sending it again
+  /// never works, and keeping it would stop every later sync.
+  bool _refused(ApiException e) => e.status == 403 || e.status == 409;
+
   Future<void> _pushAppointments(ApiClient api) async {
     for (final MapEntry(key: id, value: op) in store.outbox.entries) {
       final path = '/v1/babies/${store.babyId}/appointments/$id';
+      try {
       if (op.startsWith(deleteAppointmentOp)) {
         final res = await _authed(api, 'DELETE', path,
             query: {'at': op.substring(deleteAppointmentOp.length)}, ok: const {200, 404});
@@ -308,6 +327,10 @@ class SyncService {
         if (!identical(stored(), sent)) continue;
         // The server answers with a newer version when another phone has one.
         await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>], sent: id);
+      }
+      } on ApiException catch (e) {
+        if (!_refused(e)) rethrow;
+        await store.applyAppointments([{'id': id, 'deleted': true}], sent: id, syncToken: '0');
       }
     }
   }

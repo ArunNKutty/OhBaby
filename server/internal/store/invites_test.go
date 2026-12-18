@@ -95,6 +95,23 @@ func TestMembersFromEarlierInvites(t *testing.T) {
 	if err := db.exec(ctx, `DELETE FROM schema_migrations WHERE version = 4`); err != nil {
 		t.Fatal(err)
 	}
+	// Two people who accepted each other's invites stay on their own logs.
+	a, b := uuid.NewString(), uuid.NewString()
+	for _, p := range [][2]string{{a, b}, {b, a}} {
+		if err := db.CreateUser(ctx, p[0], p[0]+"@example.com", p[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range [][2]string{{a, b}, {b, a}} {
+		id := uuid.NewString()
+		if _, err := db.CreateBaby(ctx, p[0], id, "Cy", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.exec(ctx, `INSERT INTO family_invites (code, baby_id, name, relationship, can_edit, accepted_by)
+			VALUES (?, ?, 'P', 'Partner', TRUE, ?)`, id, id, p[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for i := 0; i < 2; i++ {
 		if err := db.migrate(ctx); err != nil {
 			t.Fatalf("upgrade %d: %v", i, err)
@@ -108,6 +125,11 @@ func TestMembersFromEarlierInvites(t *testing.T) {
 		}
 		if err := db.exec(ctx, `DELETE FROM schema_migrations WHERE version = 4`); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, user := range []string{a, b} {
+		if list, err := db.ListBabies(ctx, user); err != nil || len(list) != 1 || list[0].Role != "owner" {
+			t.Fatalf("mutual invites: %+v %v", list, err)
 		}
 	}
 	if err := db.access(ctx, owner, baby, true); err != nil {

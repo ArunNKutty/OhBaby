@@ -69,7 +69,8 @@ func (s *Store) Family(ctx context.Context, user, baby string) ([]Invite, string
 		SELECT id::VARCHAR, IF(accepted_by IS NULL, code, ''), name, relationship, can_edit, created_at
 		FROM family_invites WHERE baby_id = ? AND
 			(accepted_by IS NOT NULL OR (? AND created_at > now() - INTERVAL '7 days'))
-		ORDER BY created_at`, baby, role == "owner")
+			AND accepted_by IS DISTINCT FROM ?
+		ORDER BY created_at`, baby, role == "owner", user)
 	if err != nil {
 		return nil, "", err
 	}
@@ -91,8 +92,9 @@ func (s *Store) Family(ctx context.Context, user, baby string) ([]Invite, string
 func (s *Store) AcceptInvite(ctx context.Context, user, code string) (Baby, error) {
 	var elsewhere int
 	if err := s.db.QueryRowContext(ctx, `
-		SELECT count(*) FROM memberships WHERE user_id = ? AND role = 'partner'
-		AND baby_id NOT IN (SELECT baby_id FROM family_invites WHERE code = ?)`, user, code).Scan(&elsewhere); err != nil {
+		SELECT count(*) FROM memberships WHERE role = 'partner'
+		AND baby_id NOT IN (SELECT baby_id FROM family_invites WHERE code = ?)
+		AND (user_id = ? OR baby_id IN (SELECT baby_id FROM memberships WHERE user_id = ? AND role = 'owner'))`, code, user, user).Scan(&elsewhere); err != nil {
 		return Baby{}, err
 	}
 	if elsewhere > 0 {
@@ -122,6 +124,12 @@ func (s *Store) AcceptInvite(ctx context.Context, user, code string) (Baby, erro
 	if errors.Is(err, sql.ErrNoRows) {
 		return Baby{}, ErrNotFound
 	}
+	if err != nil {
+		return Baby{}, err
+	}
+	// Nobody can now join the baby this person has left behind.
+	err = s.exec(ctx, `DELETE FROM family_invites WHERE accepted_by IS NULL
+		AND baby_id IN (SELECT baby_id FROM memberships WHERE user_id = ? AND role = 'owner')`, user)
 	if err != nil {
 		return Baby{}, err
 	}

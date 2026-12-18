@@ -37,7 +37,7 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
   } on ApiException catch (e) {
     if (!context.mounted) return;
     final message = switch (e.status) {
-      409 => 'You are already part of a family. Ask its owner to remove you first.',
+      409 => 'You already have a family. To join another, its owner removes you, or you remove your members.',
       400 || 404 => 'This invite is invalid, expired or already used. Ask for a new link.',
       _ => 'Could not join. Check your connection and open the link again.',
     };

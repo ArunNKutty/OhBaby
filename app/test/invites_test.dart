@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/auth/session_recovery.dart';
@@ -419,6 +420,7 @@ void main() {
     expect(find.text('Bea'), findsOneWidget);
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Sam'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Sam'));
     await tester.pumpAndSettle();
     expect(find.text('Sam'), findsOneWidget);
@@ -504,10 +506,65 @@ void main() {
     expect(store.activeSharedId, 'bea');
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Sam'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Sam'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Not saved'), findsOneWidget);
     expect(store.activeSharedId, 'bea');
+  });
+
+  testWidgets('a finished refresh from the baby you left does not clear the open unsaved entry', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    store.selectSharedLog('bea');
+    final beaEntries = Completer<void>();
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.url.path == '/v1/babies/bea/entries') {
+        await beaEntries.future;
+        return json({'entries': [], 'sync_token': 1});
+      }
+      if (req.method == 'PUT') return http.Response('no', 503);
+      if (req.url.path.endsWith('/invites')) {
+        return json({
+          'invites': [],
+          'shared': [
+            {'id': 'bea', 'name': 'Bea', 'can_edit': true},
+            {'id': 'sam', 'name': 'Sam', 'can_edit': true},
+          ],
+        });
+      }
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Bea'), findsOneWidget);
+    await tester.tap(find.text('Profile'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pump();
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    for (final label in ['Add an entry', 'Bottle feeding']) {
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Not saved'), findsOneWidget);
+    beaEntries.complete();
+    await tester.pump();
+    await tester.pump();
+    handleHashChange(Uri.parse('https://example.org/#/j/$code'));
+    await tester.pump();
+    expect(find.text('Join a family?'), findsNothing);
+    expect(find.textContaining('Not saved'), findsOneWidget);
   });
 
   test('two family calls share a single session refresh', () async {

@@ -97,7 +97,7 @@ class _SharedLogScreenState extends State<SharedLogScreen> {
       }
       _error = _log.outbox.isEmpty ? 'Could not load this log.' : 'Not saved. Retry before leaving or your edits will be lost.';
     } finally {
-      if (!closed) widget.onDirty?.call(_log.outbox.isNotEmpty);
+      if (mounted && !closed) widget.onDirty?.call(_log.outbox.isNotEmpty);
       if (mounted) setState(() => _busy = false);
     }
   }

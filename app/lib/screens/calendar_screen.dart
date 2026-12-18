@@ -39,20 +39,43 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   void _edit(Appointment a) => showAppointmentSheet(context, widget.store, existing: a);
 
+  /// A viewer in a family reads the appointment instead of changing it.
+  void _open(Appointment a) => widget.store.canEdit ? _edit(a) : _read(a);
+
+  void _read(Appointment a) => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(a.title),
+          scrollable: true,
+          content: Text([
+            DateFormat('EEE d MMM · HH:mm').format(a.start),
+            withAndPlace(a),
+            if (a.notes.isNotEmpty) 'To ask or bring\n${a.notes}',
+            if (a.visitNotes.isNotEmpty) 'Visit notes\n${a.visitNotes}',
+          ].where((line) => line.isNotEmpty).join('\n\n')),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'add-appointment',
-        onPressed: () => showAppointmentSheet(context, widget.store, day: _day),
-        backgroundColor: c.primary,
-        foregroundColor: c.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        icon: const Icon(Icons.add),
-        label: const Text('Add appointment', style: TextStyle(fontSize: 16)),
+      floatingActionButton: ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) => widget.store.canEdit
+            ? FloatingActionButton.extended(
+                heroTag: 'add-appointment',
+                onPressed: () => showAppointmentSheet(context, widget.store, day: _day),
+                backgroundColor: c.primary,
+                foregroundColor: c.onPrimary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                icon: const Icon(Icons.add),
+                label: const Text('Add appointment', style: TextStyle(fontSize: 16)),
+              )
+            : const SizedBox.shrink(),
       ),
       body: ListenableBuilder(
         listenable: widget.store,
@@ -92,7 +115,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       if (onDay.isEmpty)
                         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Nothing planned.', style: textTheme.bodyMedium))
                       else
-                        for (final a in onDay) AppointmentRow(appointment: a, now: now, onTap: () => _edit(a)),
+                        for (final a in onDay) AppointmentRow(appointment: a, now: now, onTap: () => _open(a), readOnly: !widget.store.canEdit),
                     ],
                   ),
                 ),
@@ -100,12 +123,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
               if (upcoming.isNotEmpty)
                 _Section(
                   label: 'Upcoming',
-                  child: _Rows([for (final a in upcoming) AppointmentRow(appointment: a, now: now, showDate: true, onTap: () => _edit(a))]),
+                  child: _Rows([for (final a in upcoming) AppointmentRow(appointment: a, now: now, showDate: true, onTap: () => _open(a), readOnly: !widget.store.canEdit)]),
                 ),
               if (past.isNotEmpty)
                 _Section(
                   label: 'Past visits',
-                  child: _Rows([for (final a in past) PastVisitRow(appointment: a, onTap: () => _edit(a))]),
+                  child: _Rows([for (final a in past) PastVisitRow(appointment: a, onTap: () => _open(a), readOnly: !widget.store.canEdit)]),
                 ),
             ],
           );

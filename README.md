@@ -8,11 +8,13 @@ This slice is the installable web app, on-device storage, and the API behind it 
 
 In **Profile → Family**, the signed-in owner can create a link, copy it or share it via WhatsApp or email. The link uses the current web origin, so use a public HTTPS deployment when sharing across phones. The `/join#/j/…` link keeps the code in the URL fragment, out of HTTP request logs. Older `/#/j/…` links still work. Pending links last seven days. Anyone with the link or code can claim it, so share it privately.
 
-The recipient signs in with their own account and taps **Join** to open the same baby's log. If a messaging app drops the fragment, paste the code from the invitation when prompted. You can also paste the link or code under **Join a family**. Only the first account to accept can use the invitation.
+The recipient signs in with their own account and taps **Join**. They become a member of the baby, and this phone then shows that baby: the same Today, Trends, Calendar and appointments as everyone else in the family, kept on the phone and synced like the owner's, so it works offline too. There is no separate shared log to open. If a messaging app drops the fragment, paste the code from the invitation when prompted. You can also paste the link or code under **Join a family**. Only the first account to accept can use the invitation.
 
-Reloading the same tab reopens the shared baby if access is still active and the browser allows session storage. Go back to switch to your personal log, and reopen a shared log from **Today** or **Profile → Family**. Shared logs require a connection and stay separate from personal offline data. Both permissions allow reading entries; **Can add and edit** also allows saving entries. Neither grants deletion, appointments, profile changes or inviting others.
+**Can add and edit** members add, change and delete entries and appointments and change the baby's name and birth date. **View only** members see everything and change nothing; the server refuses their changes. Only the owner invites people or removes them.
 
-Use the remove icon beside a name to cancel a pending invite or revoke access. To change a member's permissions, remove their access and invite them again. Revocation blocks subsequent requests; it cannot recall data already viewed.
+If the recipient already had a log of their own, what the phone had not sent yet is saved to their own baby first. That log stays in their account, but the phone shows the family's baby instead. A person belongs to one family at a time: a second invite is refused until the owner of the first removes them. If the owner removes someone, their phone goes back to their own baby, or a new empty one.
+
+Use the remove icon beside a name to cancel a pending invite or remove access. To change a member's permissions, remove their access and invite them again. Removal blocks subsequent requests; it cannot recall data already viewed. Members see who is in the family, not pending invites.
 
 ## Layout
 

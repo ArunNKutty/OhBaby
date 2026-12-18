@@ -91,6 +91,8 @@ func writeStoreError(w http.ResponseWriter, err error, fallback string) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	case errors.Is(err, store.ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "conflict"})
+	case errors.Is(err, store.ErrForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fallback})
 	}

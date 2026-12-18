@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../data/feeding_store.dart';
 import '../models/family.dart';
-import '../screens/shared_log_screen.dart';
+import '../screens/join_family.dart';
 import '../sheets/invite_sheet.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
@@ -19,7 +19,7 @@ class FamilyCard extends StatefulWidget {
 
 class _FamilyCardState extends State<FamilyCard> {
   FeedingStore get store => widget.store;
-  late Future<Family> _family = SyncService(store).family();
+  late Future<List<FamilyInvite>> _family = SyncService(store).family();
 
   void _reload() {
     setState(() {
@@ -66,13 +66,20 @@ class _FamilyCardState extends State<FamilyCard> {
   @override
   Widget build(BuildContext context) {
     final owner = ownerName(store);
+    // A member joined by invitation: the baby is the family's, so there is
+    // nobody to invite and nothing to remove.
+    final member = store.onTeam;
     return AppCard(
       padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Track ${store.babyName} together. Invite a partner, grandparent or nanny to add and see entries.'),
+        Text(member
+            ? 'You are part of ${store.babyName}’s family. Everyone sees the same log.'
+            : 'Track ${store.babyName} together. Invite a partner, grandparent or nanny to add and see entries.'),
         const SizedBox(height: 12),
-        _person('$owner (you)', store.userEmail ?? '', 'Owner'),
-        FutureBuilder<Family>(
+        _person('$owner (you)', store.userEmail ?? '', member ? permissions[store.canEdit]! : 'Owner'),
+        // The list holds invites only, so the owner is added here.
+        if (member) _person('Parent', 'Started this family', 'Owner'),
+        FutureBuilder<List<FamilyInvite>>(
           future: _family,
           builder: (context, snapshot) {
             if (store.needsSignIn) {
@@ -84,26 +91,29 @@ class _FamilyCardState extends State<FamilyCard> {
             final family = snapshot.data;
             if (family == null) return const LinearProgressIndicator();
             return Column(children: [
-              for (final invite in family.invites)
-                _person(
-                  invite.name,
-                  '${invite.relationship} · ${permissions[invite.canEdit]}',
-                  invite.code == null ? 'Joined' : 'Invited ${DateFormat('d MMM').format(invite.created)}',
-                  onTap: invite.code == null ? () => _revoke(invite) : () => _invite(invite),
-                  trailing: IconButton(
-                    tooltip: invite.code == null ? 'Remove access' : 'Cancel invite',
-                    icon: const Icon(Icons.person_remove_outlined, size: 20),
-                    onPressed: () => _revoke(invite),
+              for (final invite in family)
+                if (member)
+                  _person(invite.name, '${invite.relationship} · ${permissions[invite.canEdit]}', 'Joined')
+                else
+                  _person(
+                    invite.name,
+                    '${invite.relationship} · ${permissions[invite.canEdit]}',
+                    invite.code == null ? 'Joined' : 'Invited ${DateFormat('d MMM').format(invite.created)}',
+                    onTap: invite.code == null ? () => _revoke(invite) : () => _invite(invite),
+                    trailing: IconButton(
+                      tooltip: invite.code == null ? 'Remove access' : 'Cancel invite',
+                      icon: const Icon(Icons.person_remove_outlined, size: 20),
+                      onPressed: () => _revoke(invite),
+                    ),
                   ),
-                ),
-              for (final log in family.shared)
-                _person(log.name, permissions[log.canEdit]!, 'Shared log', onTap: () => openSharedLog(context, store, log)),
             ]);
           },
         ),
-        const SizedBox(height: 12),
-        FilledButton.icon(onPressed: _invite, icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite someone')),
-        TextButton(onPressed: _join, child: const Text('Got an invite? Join a family')),
+        if (!member) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(onPressed: _invite, icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite someone')),
+          TextButton(onPressed: _join, child: const Text('Got an invite? Join a family')),
+        ],
       ]),
     );
   }

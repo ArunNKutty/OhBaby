@@ -7,9 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/appointment.dart';
 import '../models/entry.dart';
-import '../models/family.dart';
 import '../models/live_timer.dart';
-import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import 'feeding_repository.dart';
 import 'memory_repository.dart';
@@ -41,7 +39,6 @@ class FeedingStore extends ChangeNotifier {
   DateTime? lastSyncedAt;
   bool syncing = false;
   bool _needsSignIn = false;
-  List<SharedLog> _sharedLogs = const [];
   bool analyticsEnabled = false;
   ApiClient? api;
   Future<void> Function()? performSync;
@@ -55,19 +52,12 @@ class FeedingStore extends ChangeNotifier {
   List<Appointment> get appointments => List.unmodifiable(_appointments);
   String get babyName => _babyName;
   String get babyId => _babyId;
-  List<SharedLog> get sharedLogs => _sharedLogs;
-  // Two tabs may be recording feeds for different babies. Never put the
-  // selection or the shared entries in the personal database.
-  String? get activeSharedId => signedIn ? readTabValue('sharedLog:$userId') : null;
 
-  void selectSharedLog(String? id) {
-    if (signedIn) writeTabValue('sharedLog:$userId', id);
-  }
+  /// The baby is a family's, and this account joined it by invitation.
+  bool get onTeam => _meta['baby_team'] == '1';
 
-  void setSharedLogs(List<SharedLog> logs) {
-    _sharedLogs = List.unmodifiable(logs);
-    notifyListeners();
-  }
+  /// Whether this account may change the baby's log. A viewer can only look.
+  bool get canEdit => _meta['baby_can_edit'] != '0';
 
   Uint8List? get babyPhoto => _babyPhoto;
   bool get signedIn => (_meta['access_token'] ?? '').isNotEmpty;
@@ -432,6 +422,63 @@ class FeedingStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The meta that belongs to one baby, not to the account or the phone.
+  static const _babyKeys = {
+    'baby_id',
+    'baby_name',
+    'baby_birth_date',
+    'baby_dirty',
+    'baby_team',
+    'baby_can_edit',
+    'sync_token',
+    'appointments_sync_token',
+    'live_timer',
+    'dismissed_appointments',
+  };
+
+  /// Whether this phone shows a family's baby, and may change its log.
+  Future<void> setBabyAccess({required bool team, required bool canEdit}) async {
+    if (onTeam == team && this.canEdit == canEdit) return;
+    await _putMeta('baby_team', team ? '1' : '0');
+    await _putMeta('baby_can_edit', canEdit ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// Shows another baby: a family's the account joined, or the account's own
+  /// again. What this phone holds belongs to the old baby, which the server
+  /// keeps, so it goes. The account, the appearance and the anonymous id stay.
+  Future<void> switchBaby(String id, String name, {String? birthDate, required bool team, bool canEdit = true}) async {
+    final keep = {..._meta}..removeWhere((key, _) => _babyKeys.contains(key));
+    // The photo exists only on this phone, so it is kept for its baby.
+    final oldPhoto = _babyPhoto;
+    if (oldPhoto != null) keep['photo:$_babyId'] = base64Encode(oldPhoto);
+    final photoOfNew = keep.remove('photo:$id');
+    // First, so a running sync stops storing what belongs to the old baby.
+    _babyId = id;
+    _meta
+      ..clear()
+      ..addAll(keep);
+    await _repo.wipe();
+    _entries.clear();
+    _appointments.clear();
+    _outbox.clear();
+    _babyPhoto = null;
+    _babyName = name.trim().isEmpty ? 'My baby' : name.trim();
+    for (final entry in keep.entries) {
+      await _repo.setMeta(entry.key, entry.value);
+    }
+    await _putMeta('baby_id', id);
+    await _putMeta('baby_name', _babyName);
+    await _putMeta('baby_birth_date', birthDate ?? '');
+    await _putMeta('baby_dirty', '0');
+    await _putMeta('baby_team', team ? '1' : '0');
+    await _putMeta('baby_can_edit', canEdit ? '1' : '0');
+    await _putMeta('sync_token', '0');
+    await _putMeta('appointments_sync_token', '0');
+    if (photoOfNew != null) await setBabyPhoto(base64Decode(photoOfNew));
+    notifyListeners();
+  }
+
   Future<void> ackOutbox(String id) async {
     _outbox.remove(id);
     await _repo.removeOutbox(id);
@@ -466,8 +513,6 @@ class FeedingStore extends ChangeNotifier {
     // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
     _needsSignIn = false;
-    _sharedLogs = const [];
-    selectSharedLog(null);
     _meta.clear();
     await _repo.wipe();
     _entries.clear();

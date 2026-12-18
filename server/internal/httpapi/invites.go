@@ -20,8 +20,8 @@ func (s *Server) family(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "invalid_baby"})
 		return
 	}
-	invites, shared, err := s.store.Family(r.Context(), user, baby)
-	inviteResponse(w, map[string]any{"invites": invites, "shared": shared}, err)
+	invites, role, err := s.store.Family(r.Context(), user, baby)
+	inviteResponse(w, map[string]any{"invites": invites, "role": role}, err)
 }
 
 func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +68,8 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, _ := s.userID(r)
-	log, err := s.store.AcceptInvite(r.Context(), user, body.Code)
-	inviteResponse(w, log, err)
+	joined, err := s.store.AcceptInvite(r.Context(), user, body.Code)
+	inviteResponse(w, joined, err)
 }
 
 func inviteResponse(w http.ResponseWriter, result any, err error) {
@@ -77,6 +77,8 @@ func inviteResponse(w http.ResponseWriter, result any, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, 404, map[string]string{"error": "not_found"})
+	case errors.Is(err, store.ErrConflict):
+		writeJSON(w, 409, map[string]string{"error": "already_in_a_family"})
 	case err != nil:
 		writeJSON(w, 500, map[string]string{"error": "invite_failed"})
 	default:

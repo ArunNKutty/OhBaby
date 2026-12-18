@@ -1,0 +1,46 @@
+import 'package:flutter/material.dart';
+
+import '../auth/session_recovery.dart';
+import '../data/feeding_store.dart';
+import '../models/family.dart';
+import '../platform/browser.dart';
+import '../sync/api_client.dart';
+import '../sync/sync_service.dart';
+import 'login_screen.dart';
+
+/// Joins the family an invite link or code belongs to. This phone then shows
+/// that baby, the same log as everyone else in the family.
+Future<void> joinFamily(BuildContext context, FeedingStore store, String input) async {
+  try {
+    final code = inviteCode(input);
+    if (code == null) throw ApiException('Invalid link', status: 400);
+    final sync = SyncService(store);
+    bool shown;
+    try {
+      shown = await sync.acceptInvite(code);
+    } on ApiException catch (e) {
+      if (e.status != 401 || !context.mounted) rethrow;
+      // A standalone sign-in redirects away from this page.
+      saveInvite(code);
+      try {
+        if (!await recoverSession(context, store, SessionRecovery(store)) || !context.mounted) return;
+      } finally {
+        takeInvite();
+      }
+      shown = await sync.acceptInvite(code);
+    }
+    if (!context.mounted) return;
+    final message = shown
+        ? 'You joined ${store.babyName}’s family. Everyone sees the same log.'
+        : 'You joined. The family’s log appears as soon as you are online.';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  } on ApiException catch (e) {
+    if (!context.mounted) return;
+    final message = switch (e.status) {
+      409 => 'You already have a family. To join another, its owner removes you, or you remove your members.',
+      400 || 404 => 'This invite is invalid, expired or already used. Ask for a new link.',
+      _ => 'Could not join. Check your connection and open the link again.',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+}

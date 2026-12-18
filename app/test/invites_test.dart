@@ -3,14 +3,17 @@ import 'dart:convert';
 import 'package:baby_feed_tracker/auth/session_recovery.dart';
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/data/memory_repository.dart';
+import 'package:baby_feed_tracker/models/appointment.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/family.dart';
+import 'package:baby_feed_tracker/models/live_timer.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:baby_feed_tracker/screens/login_screen.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
 import 'package:baby_feed_tracker/screens/profile_screen.dart';
 import 'package:baby_feed_tracker/sheets/invite_sheet.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
+import 'package:baby_feed_tracker/sync/entry_codec.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
 import 'package:baby_feed_tracker/theme.dart';
 import 'package:baby_feed_tracker/widgets/family_card.dart';
@@ -34,10 +37,61 @@ const invite = {
 
 http.Response json(Object data) => http.Response(jsonEncode(data), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 
+/// What the server says about a family baby the account belongs to.
+Map<String, Object?> teamBaby({bool canEdit = true}) =>
+    {'id': 'owners-baby', 'name': 'Bea', 'birth_date': '2026-09-01', 'role': 'partner', 'can_edit': canEdit};
+
+Map<String, Object?> ownBaby(String id) => {'id': id, 'name': 'My baby', 'birth_date': null, 'role': 'owner', 'can_edit': true};
+
+Map<String, Object?> ownersBottle() => {...entryToApi(entry(EntryType.bottle, DateTime(2026, 10, 13, 8), ml: 250)), 'id': 'owners-entry', 'deleted_at': null};
+
+Map<String, Object?> visitJson() => {
+      'id': 'visit-1',
+      'kind': 'checkup',
+      'title': '2-month check-up',
+      'start_utc': '2026-10-16T09:30:00Z',
+      'with': 'Dr Patel',
+      'place': '',
+      'notes': '',
+      'visit_notes': '',
+      'updated_at': '2026-10-13T10:00:00Z',
+      'deleted': false,
+    };
+
+/// A server where the account is [member] of the family baby or not, and
+/// every call it gets is written to [requests].
+ApiClient familyServer(List<String> requests,
+    {required bool Function() member,
+    required String own,
+    bool canEdit = true,
+    int? failBabies,
+    bool ownOnServer = true,
+    Future<void> Function()? onPut}) {
+  return ApiClient(httpClient: MockClient((req) async {
+    requests.add('${req.method} ${req.url.path}');
+    final path = req.url.path;
+    if (path == '/v1/auth/firebase/status') return json({'configured': true, 'web': {}});
+    if (path == '/v1/babies') {
+      if (failBabies != null) return http.Response('', failBabies);
+      return json({'babies': [if (member()) teamBaby(canEdit: canEdit), if (ownOnServer) ownBaby(own)]});
+    }
+    if (path == '/v1/invites/accept') return json(teamBaby(canEdit: canEdit));
+    if (path.endsWith('/invites')) return json({'invites': [], 'role': member() ? 'partner' : 'owner'});
+    if (req.method == 'PUT') await onPut?.call();
+    if (path.contains('/appointments/') && req.method == 'PUT') return json({...jsonDecode(req.body) as Map<String, dynamic>, 'deleted': false});
+    if (path.endsWith('/entries') && req.method == 'GET') {
+      return json({'entries': path.contains('owners-baby') ? [ownersBottle()] : [], 'sync_token': 4});
+    }
+    if (path.endsWith('/appointments') && req.method == 'GET') {
+      return json({'appointments': path.contains('owners-baby') ? [visitJson()] : [], 'sync_token': 3});
+    }
+    return json({});
+  }));
+}
+
 void main() {
   tearDown(() {
     saveInvite(null);
-    writeTabValue('sharedLog:user-1', null);
   });
 
   test('both share actions preserve the exact link and non-ASCII message', () {
@@ -57,69 +111,46 @@ void main() {
     expect(emailInvite(message).query, isNot(contains('+')));
   });
 
-  testWidgets('invite survives Google redirect, opens the owner’s baby and restores it without mixing personal entries', (tester) async {
+  testWidgets('an invite survives the Google redirect, and joining shows the family’s baby', (tester) async {
     phoneSize(tester);
-    final repo = MemoryFeedingRepository();
-    final store = FeedingStore(repository: repo);
-    await store.load();
+    final store = await newStore(signedIn: false);
     await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
     final personal = store.babyId;
-    const baby = {'id': 'owners-baby', 'name': 'Bea', 'can_edit': true};
-    var claims = 0;
-    var revoked = false;
-    final api = ApiClient(httpClient: MockClient((req) async {
-      if (req.url.path == '/v1/auth/firebase/status') return json({'configured': true, 'web': {}});
-      expect(req.headers['Authorization'], 'Bearer partner');
-      if (req.url.path == '/v1/invites/accept') {
-        expect(jsonDecode(req.body), {'code': code});
-        claims++;
-        return json(baby);
-      }
-      if (req.url.path == '/v1/babies/$personal/invites') return json({'invites': [], 'shared': [if (!revoked) baby]});
-      expect(req.url.path, '/v1/babies/owners-baby/entries');
-      return json({'entries': [], 'sync_token': 1});
-    }));
-    store.api = api;
+    var joined = false;
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => joined, own: personal);
     captureInvite(Uri.parse(FamilyInvite.fromJson({...invite, 'can_edit': true}).link));
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: LoginScreen(store: store)));
     await tester.pumpAndSettle();
     expect(find.textContaining('You’re invited'), findsOneWidget);
     captureInvite(Uri.parse('https://example.org/'));
     await store.rememberSession(accessToken: 'partner', refreshToken: 'refresh', userId: 'partner', email: 'partner@example.org');
-    Future<void> launch(FeedingStore account) async {
-      await tester.pumpWidget(MaterialApp(key: UniqueKey(), theme: buildTheme(Brightness.light), home: MainShell(store: account)));
-      await tester.pumpAndSettle();
-    }
-
-    await launch(store);
-    expect(claims, 0);
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
     expect(find.textContaining('partner@example.org'), findsOneWidget);
+    expect(find.textContaining('the family’s log'), findsOneWidget);
+    joined = true;
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
+
+    // The same log as the family: its name, its entries and its appointments.
     expect(pendingInvite, isNull);
     expect(find.text('Bea'), findsOneWidget);
-    expect(find.text('Can add and edit'), findsOneWidget);
-    expect(store.activeSharedId, 'owners-baby');
-    expect(store.babyId, personal);
-    expect(store.outbox, hasLength(1));
+    expect(find.text('250 ml'), findsWidgets);
+    expect(store.babyId, 'owners-baby');
+    expect(store.onTeam, isTrue);
+    expect(store.canEdit, isTrue);
+    expect(store.birthDate, DateTime(2026, 9, 1));
+    expect(store.entries.map((e) => e.amountMl), [250]);
+    expect(store.appointments.single.title, '2-month check-up');
+    expect(find.textContaining('You joined'), findsOneWidget);
 
-    final reopened = FeedingStore(repository: repo)..api = api;
-    await reopened.load();
-    await launch(reopened);
-    expect(find.text('Bea'), findsOneWidget);
-    expect(claims, 1);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(reopened.activeSharedId, isNull);
-    await tester.tap(find.text('Open Bea’s shared log'));
-    await tester.pumpAndSettle();
-    expect(find.text('Bea'), findsOneWidget);
-    revoked = true;
-    await launch(reopened);
-    expect(find.text('My baby'), findsOneWidget);
-    expect(find.textContaining('Bea'), findsNothing);
-    expect(reopened.activeSharedId, isNull);
-    expect(reopened.entries.single.amountMl, 120);
+    // What the phone held for its own baby went there first, then was cleared.
+    final upload = requests.indexWhere((r) => r.startsWith('PUT /v1/babies/$personal/entries/'));
+    expect(upload, isNonNegative);
+    expect(upload, lessThan(requests.indexOf('GET /v1/babies/owners-baby/entries')));
+    expect(store.outbox, isEmpty);
+    expect(requests.where((r) => r == 'POST /v1/invites/accept'), hasLength(1));
   });
 
   testWidgets('a running shell handles a legacy link once and a stripped link shows the claiming account', (tester) async {
@@ -130,9 +161,10 @@ void main() {
       if (req.url.path == '/v1/invites/accept') {
         expect(jsonDecode(req.body), {'code': code});
         claims++;
-        return json({'id': 'shared', 'name': 'Bea', 'can_edit': false});
+        return json(teamBaby(canEdit: false));
       }
-      if (req.url.path.endsWith('/invites')) return json({'invites': [], 'shared': []});
+      if (req.url.path == '/v1/babies') return json({'babies': [if (claims > 0) teamBaby(canEdit: false), ownBaby(store.babyId)]});
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
       return json({'entries': [], 'sync_token': 1});
     }));
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
@@ -159,22 +191,16 @@ void main() {
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
     expect(claims, 1);
-    expect(find.text('View only'), findsOneWidget);
+    expect(find.text('Bea'), findsOneWidget);
+    expect(find.textContaining('View only'), findsOneWidget);
     expect(find.text('Add an entry'), findsNothing);
   });
 
-  testWidgets('after redirect recovery and joining, Today lists both existing and new babies', (tester) async {
+  testWidgets('after redirect recovery and joining, Today shows the family’s baby and no separate log', (tester) async {
     phoneSize(tester);
     final store = await newStore();
-    const joined = {'id': 'joined', 'name': 'Bea', 'can_edit': true};
-    store.api = ApiClient(httpClient: MockClient((req) async {
-      if (req.url.path == '/v1/auth/firebase/status') return json({'configured': true, 'web': {}});
-      if (req.url.path == '/v1/invites/accept') return json(joined);
-      if (req.url.path.endsWith('/invites')) {
-        return json({'invites': [], 'shared': [joined, {'id': 'other', 'name': 'Sam', 'can_edit': false}]});
-      }
-      return json({'entries': [], 'sync_token': 1});
-    }));
+    var joined = false;
+    store.api = familyServer([], member: () => joined, own: store.babyId);
     saveRecovery(SessionRecovery(store).encode());
     saveInvite(code);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
@@ -182,25 +208,54 @@ void main() {
     await store.rememberSession(accessToken: 'renewed', refreshToken: 'next', userId: 'user-1', email: 'parent@example.com');
     Navigator.pop(tester.element(find.byType(LoginScreen)), true);
     await tester.pumpAndSettle();
+    joined = true;
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
     expect(find.text('Bea'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('Open Bea’s shared log'), findsOneWidget);
-    expect(find.text('Open Sam’s shared log'), findsOneWidget);
+    expect(find.textContaining('shared log'), findsNothing);
+    expect(find.text('Add an entry'), findsOneWidget);
+    expect(store.onTeam, isTrue);
   });
 
-  test('the shared selection is account-specific, cleared on logout and absent from the personal database', () async {
+  test('switching babies clears the log of the old one and keeps the account', () async {
     final repo = MemoryFeedingRepository();
-    final store = FeedingStore(repository: repo);
+    final store = FeedingStore(repository: repo)..now = () => testNow;
     await store.load();
-    await store.rememberSession(accessToken: 'a', refreshToken: 'b', userId: 'user-1', email: 'parent@example.com');
-    store.selectSharedLog('shared-baby');
-    expect(store.activeSharedId, 'shared-baby');
-    expect(repo.meta.values, isNot(contains('shared-baby')));
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await store.setThemeMode(ThemeMode.dark);
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    await store.saveAppointment(Appointment(
+        id: 'a', kind: AppointmentKind.checkup, title: 'Visit', start: testNow.add(const Duration(days: 1)), updatedAt: testNow));
+    await store.dismissAppointment('a');
+    await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: testNow));
+    await store.setSyncToken('9');
+    final anon = store.anonId;
+
+    await store.switchBaby('team', ' Bea ', birthDate: '2026-09-01', team: true, canEdit: false);
+    expect(store.babyId, 'team');
+    expect(store.babyName, 'Bea');
+    expect(store.birthDate, DateTime(2026, 9, 1));
+    expect([store.onTeam, store.canEdit], [true, false]);
+    expect(store.entries, isEmpty);
+    expect(store.appointments, isEmpty);
+    expect(store.outbox, isEmpty);
+    expect(store.liveTimer, isNull);
+    expect(store.syncToken, '0');
+    expect(store.appointmentsSyncToken, '0');
+    expect(store.babyDirty, isFalse);
+    expect(store.signedIn, isTrue);
+    expect(store.accessToken, 'access');
+    expect(store.themeMode, ThemeMode.dark);
+    expect(store.anonId, anon);
+
+    // It is stored: a restart shows the same.
+    final reopened = FeedingStore(repository: repo);
+    await reopened.load();
+    expect([reopened.babyId, reopened.onTeam, reopened.canEdit], ['team', true, false]);
+    expect(reopened.entries, isEmpty);
+
     await store.signOutLocal();
-    expect(readTabValue('sharedLog:user-1'), isNull);
+    expect([store.onTeam, store.canEdit], [false, true]);
   });
 
   testWidgets('an expired session resumes the same join after sign-in', (tester) async {
@@ -210,11 +265,13 @@ void main() {
     store.api = ApiClient(httpClient: MockClient((req) async {
       if (req.url.path == '/v1/auth/firebase/status') return json({'configured': true, 'web': {}});
       if (req.url.path == '/v1/auth/refresh') return http.Response('', 401);
+      if (req.headers['Authorization'] != 'Bearer renewed') return http.Response('', 401);
       if (req.url.path == '/v1/invites/accept') {
         claims.add(jsonDecode(req.body)['code'] as String);
-        if (req.headers['Authorization'] != 'Bearer renewed') return http.Response('', 401);
-        return json({'id': 'shared', 'name': 'Bea', 'can_edit': true});
+        return json(teamBaby());
       }
+      if (req.url.path == '/v1/babies') return json({'babies': [teamBaby(), ownBaby(store.babyId)]});
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
       return json({'entries': [], 'sync_token': 1});
     }));
     captureInvite(Uri.parse(FamilyInvite.fromJson(invite).link));
@@ -227,9 +284,10 @@ void main() {
     await store.rememberSession(accessToken: 'renewed', refreshToken: 'next', userId: 'user-1', email: 'parent@example.com');
     Navigator.pop(tester.element(find.byType(LoginScreen)), true);
     await tester.pumpAndSettle();
-    expect(claims, [code, code]);
+    expect(claims, [code]);
     expect(pendingInvite, isNull);
     expect(find.text('Bea'), findsOneWidget);
+    expect(store.onTeam, isTrue);
   });
 
   testWidgets('signed out profile has no invite action', (tester) async {
@@ -252,7 +310,7 @@ void main() {
         expect(jsonDecode(req.body), {'name': 'Nisha', 'relationship': 'Nanny', 'can_edit': false});
         return json(invite);
       }
-      return json({'invites': [if (posts > 0) invite], 'shared': []});
+      return json({'invites': [if (posts > 0) invite], 'role': 'owner'});
     }));
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -306,7 +364,7 @@ void main() {
       }
       return json({
         'invites': [if (removed == null) {...invite}..remove('code')],
-        'shared': [],
+        'role': 'owner',
       });
     }));
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: FamilyCard(store: store))));
@@ -320,20 +378,260 @@ void main() {
     expect(find.text('Nisha'), findsNothing);
   });
 
-  testWidgets('accepting a view-only invite leaves personal entries and edits alone', (tester) async {
+  testWidgets('a member who may only look sees everything and can change nothing', (tester) async {
+    phoneSize(tester);
     final store = await newStore();
-    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
-    final original = store.babyId;
+    await store.switchBaby('owners-baby', 'Bea', team: true, canEdit: false);
+    await store.applyRemote([entryFromApi(ownersBottle())!], deletedIds: {});
+    await store.applyAppointments([{...visitJson(), 'notes': 'Ask about vitamin D'}]);
+    store.api = familyServer([], member: () => true, own: store.babyId, canEdit: false);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+
+    // Today: the entries are there, the ways to add or change them are not.
+    expect(find.text('Bea'), findsOneWidget);
+    expect(find.text('250 ml'), findsWidgets);
+    expect(find.text('Add an entry'), findsNothing);
+    expect(find.text('QUICK ADD'), findsNothing);
+    expect(find.textContaining('View only'), findsOneWidget);
+    expect(find.byType(Dismissible), findsNothing);
+    expect(find.textContaining('swipe left'), findsNothing);
+    await tester.tap(find.text('250 ml').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Save'), findsNothing);
+
+    // Calendar: the appointment is listed, and cannot be opened or added.
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add appointment'), findsNothing);
+    expect(find.text('2-month check-up'), findsWidgets);
+    await Scrollable.ensureVisible(tester.element(find.text('2-month check-up').last), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2-month check-up').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit appointment'), findsNothing);
+    expect(find.textContaining('Ask about vitamin D'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Profile: the name and birth date cannot be changed, and no one can be invited.
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name'));
+    await tester.pumpAndSettle();
+    expect(find.text("Baby's name"), findsNothing);
+    expect(find.text('Not set'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('part of Bea’s family'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Invite someone'), findsNothing);
+    expect(find.text('Got an invite? Join a family'), findsNothing);
+  });
+
+  testWidgets('a member who may edit changes the same log everyone sees', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: store.babyId);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+    await SyncService(store).syncNow();
+    await tester.pumpAndSettle();
+    expect(store.babyId, 'owners-baby');
+    expect(find.text('Add an entry'), findsOneWidget);
+    expect(find.textContaining('View only'), findsNothing);
+
+    await tester.tap(find.text('Add an entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bottle feeding'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(2));
+    await SyncService(store).syncNow();
+    expect(requests.where((r) => r.startsWith('PUT /v1/babies/owners-baby/entries/')), hasLength(1));
+    expect(store.outbox, isEmpty);
+  });
+
+  test('losing access goes back to the account’s own baby', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    var member = true;
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => member, own: own);
+    await SyncService(store).syncNow();
+    expect([store.babyId, store.onTeam, store.entries.length], ['owners-baby', true, 1]);
+    await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: testNow));
+
+    member = false;
+    await SyncService(store).syncNow();
+    expect(store.syncError, isNull);
+    expect(store.babyId, own);
+    expect([store.onTeam, store.canEdit], [false, true]);
+    expect(store.babyName, 'My baby');
+    expect(store.entries, isEmpty, reason: 'the family’s entries are not kept');
+    expect(store.appointments, isEmpty);
+    expect(store.liveTimer, isNull);
+    expect(requests.last, 'GET /v1/babies/$own/appointments');
+  });
+
+  test('losing access without a baby of its own starts a new one', () async {
+    final store = await newStore();
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    await store.applyRemote([entryFromApi(ownersBottle())!], deletedIds: {});
     final requests = <String>[];
     store.api = ApiClient(httpClient: MockClient((req) async {
       requests.add('${req.method} ${req.url.path}');
-      if (req.url.path == '/v1/invites/accept') {
-        expect(jsonDecode(req.body), {'code': code});
-        return json({'id': 'shared', 'name': 'Bea', 'can_edit': false});
-      }
-      if (req.url.path.endsWith('/entries')) return json({'entries': [], 'sync_token': 1});
-      return json({'invites': [], 'shared': []});
+      if (req.url.path == '/v1/babies' && req.method == 'GET') return json({'babies': []});
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
+      return json({'entries': [], 'sync_token': 1});
     }));
+    await SyncService(store).syncNow();
+    expect(store.syncError, isNull);
+    expect(store.babyId, isNot('owners-baby'));
+    expect(store.onTeam, isFalse);
+    expect(store.entries, isEmpty);
+    expect(requests, contains('POST /v1/babies'));
+  });
+
+  test('a phone with its own baby, joined later, sends nothing to the family', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    await store.saveAppointment(Appointment(
+        id: 'a', kind: AppointmentKind.checkup, title: 'Mine', start: testNow.add(const Duration(days: 1)), updatedAt: testNow));
+    var member = false;
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => member, own: own);
+    member = true;
+    await SyncService(store).syncNow();
+    final sentTo = [for (final r in requests.where((r) => r.startsWith('PUT '))) r.split('/')[3]];
+    expect(sentTo, [own, own], reason: 'the entry and the appointment go to the account’s own baby');
+    expect(store.babyId, 'owners-baby');
+    expect(store.entries.map((e) => e.amountMl), [250]);
+    expect(store.appointments.map((a) => a.title), ['2-month check-up']);
+  });
+
+  test('unsent changes of a baby the server has not seen are sent after creating it, before switching', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.setBabyName('Ada');
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: own, ownOnServer: false);
+    await SyncService(store).syncNow();
+    expect(store.syncError, isNull);
+    final create = requests.indexOf('POST /v1/babies');
+    expect(create, isNonNegative);
+    expect(requests.indexWhere((r) => r.startsWith('PUT /v1/babies/$own/entries/')), greaterThan(create));
+    expect(store.babyId, 'owners-baby');
+    expect(store.outbox, isEmpty);
+  });
+
+  test('a name change not yet sent is saved to the own baby before switching', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.setBabyName('Ada');
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: own);
+    await SyncService(store).syncNow();
+    expect(requests.indexOf('PATCH /v1/babies/$own'), isNonNegative);
+    expect(store.babyId, 'owners-baby');
+    expect(store.babyName, 'Bea');
+  });
+
+  test('the switch waits while changes keep arriving, and happens when they stop', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    var late = 0;
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: own, onPut: () async {
+      // The person keeps logging while the push runs.
+      if (late++ < 4) await store.upsert(entry(EntryType.diaper, testNow.add(Duration(minutes: late)), diaper: DiaperKind.wet));
+    });
+    await SyncService(store).syncNow();
+    expect(store.babyId, own, reason: 'nothing may be wiped while something is unsent');
+    expect(store.outbox, isNotEmpty);
+    await SyncService(store).syncNow();
+    expect(store.babyId, 'owners-baby');
+    expect(store.outbox, isEmpty);
+    // Every entry the person logged went to their own baby.
+    final sentTo = {for (final r in requests.where((r) => r.startsWith('PUT '))) r.split('/')[3]};
+    expect(sentTo, {own});
+  });
+
+  test('the photo stays with its baby, and comes back with it', () async {
+    final store = await newStore();
+    final own = store.babyId;
+    await store.setBabyPhoto(Uint8List.fromList([1, 2, 3]));
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    expect(store.babyPhoto, isNull, reason: 'the own baby’s photo is not the family baby’s');
+    await store.setBabyPhoto(Uint8List.fromList([9]));
+    await store.switchBaby(own, 'My baby', team: false);
+    expect(store.babyPhoto, [1, 2, 3]);
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    expect(store.babyPhoto, [9]);
+    await store.signOutLocal();
+    expect(store.babyPhoto, isNull);
+  });
+
+  test('unsent changes go to the account’s own baby, not to a second new one', () async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    final requests = <String>[];
+    store.api = familyServer(requests, member: () => true, own: 'real-own');
+    await SyncService(store).syncNow();
+    expect(requests, isNot(contains('POST /v1/babies')));
+    expect(requests.where((r) => r.startsWith('PUT /v1/babies/real-own/entries/')), hasLength(1));
+    expect(store.babyId, 'owners-baby');
+  });
+
+  test('a change the server refuses is dropped, and syncing carries on', () async {
+    final store = await newStore();
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    await store.saveAppointment(Appointment(
+        id: 'a', kind: AppointmentKind.checkup, title: 'Mine', start: testNow.add(const Duration(days: 1)), updatedAt: testNow));
+    await store.setBabyName('Ada');
+    final requests = <String>[];
+    // Now view only: every change is refused.
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      requests.add('${req.method} ${req.url.path}');
+      if (req.url.path == '/v1/babies') return json({'babies': [teamBaby(canEdit: false)]});
+      if (req.method != 'GET') return http.Response('', 403);
+      if (req.url.path.endsWith('/entries')) return json({'entries': [ownersBottle()], 'sync_token': 4});
+      return json({'appointments': [visitJson()], 'sync_token': 3});
+    }));
+    await SyncService(store).syncNow();
+    expect(store.syncError, isNull);
+    expect(store.outbox, isEmpty);
+    expect(store.babyName, 'Bea');
+    expect(store.babyDirty, isFalse);
+    expect(store.entries.map((e) => e.amountMl), [250]);
+    expect(store.appointments.map((a) => a.title), ['2-month check-up']);
+    expect(requests, isNot(contains('PATCH /v1/babies/owners-baby')));
+  });
+
+  test('renaming without knowing the birth date does not erase it for the family', () async {
+    final store = await newStore();
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    await store.setBabyName('Ada');
+    final bodies = <Map<String, dynamic>>[];
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.method == 'PATCH') bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+      if (req.url.path == '/v1/babies') return json({'babies': [teamBaby()]});
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await SyncService(store).syncNow();
+    expect(bodies, [{'name': 'Ada'}]);
+  });
+
+  testWidgets('joining without a connection still joins, and says when the log appears', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    store.api = familyServer([], member: () => false, own: store.babyId, failBabies: 503);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: FamilyCard(store: store))));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Got an invite? Join a family'));
@@ -341,52 +639,45 @@ void main() {
     await tester.enterText(find.byType(TextField), FamilyInvite.fromJson(invite).link);
     await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
-    expect(find.text('Bea'), findsOneWidget);
-    expect(find.text('View only'), findsOneWidget);
-    expect(find.text('Add an entry'), findsNothing);
-    expect(requests, ['GET /v1/babies/$original/invites', 'POST /v1/invites/accept', 'GET /v1/babies/shared/entries']);
-    expect(store.babyId, original);
-    expect(store.outbox, hasLength(1));
-    expect(store.entries.single.amountMl, 120);
+    expect(find.textContaining('appears as soon as you are online'), findsOneWidget);
+    expect(store.onTeam, isFalse);
+    expect(store.babyId, isNot('owners-baby'));
   });
 
-  testWidgets('editor can retry a failed save without sending personal entries', (tester) async {
+  testWidgets('a second family is refused with a clear message', (tester) async {
     phoneSize(tester);
     final store = await newStore();
-    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
-    final writes = <String>[];
     store.api = ApiClient(httpClient: MockClient((req) async {
-      if (req.method == 'PUT') {
-        writes.add(req.url.path);
-        return http.Response('{}', writes.length == 1 ? 503 : 200);
-      }
-      if (req.url.path.endsWith('/entries')) return json({'entries': [], 'sync_token': 1});
-      return json({
-        'invites': [],
-        'shared': [
-          {'id': 'shared', 'name': 'Bea', 'can_edit': true},
-        ],
-      });
+      if (req.url.path == '/v1/invites/accept') return http.Response('{}', 409);
+      return json({'invites': [], 'role': 'owner'});
     }));
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: FamilyCard(store: store))));
     await tester.pumpAndSettle();
-    for (final label in ['Bea', 'Add an entry', 'Bottle feeding']) {
-      await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.byTooltip('More'));
-    await tester.pump();
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Got an invite? Join a family'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Not saved'), findsOneWidget);
-    await tester.tap(find.text('Retry'));
+    await tester.enterText(find.byType(TextField), code);
+    await tester.tap(find.text('Join'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Not saved'), findsNothing);
-    expect(writes, hasLength(2));
-    expect(writes.first, startsWith('/v1/babies/shared/entries/'));
-    expect(writes.last, writes.first);
-    expect(store.outbox, hasLength(1));
-    expect(store.entries.single.amountMl, 120);
+    expect(find.textContaining('already have a family'), findsOneWidget);
+  });
+
+  testWidgets('a member sees who is in the family, without anything to manage', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    await store.switchBaby('owners-baby', 'Bea', team: true, canEdit: false);
+    store.api = ApiClient(httpClient: MockClient((req) async => json({
+          'invites': [{...invite, 'code': ''}],
+          'role': 'partner',
+        })));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: FamilyCard(store: store))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('part of Bea’s family'), findsOneWidget);
+    expect(find.text('View only'), findsWidgets);
+    expect(find.text('Nisha'), findsOneWidget);
+    expect(find.text('Joined'), findsOneWidget);
+    expect(find.text('Owner'), findsOneWidget);
+    expect(find.byTooltip('Remove access'), findsNothing);
+    expect(find.text('Invite someone'), findsNothing);
   });
 
   test('two family calls share a single session refresh', () async {
@@ -399,7 +690,7 @@ void main() {
         return json({'access_token': 'new', 'refresh_token': 'next'});
       }
       if (req.headers['Authorization'] != 'Bearer new') return http.Response('', 401);
-      return json({'invites': [], 'shared': []});
+      return json({'invites': [], 'role': 'owner'});
     }));
     await Future.wait([SyncService(store).family(), SyncService(store).family()]);
     expect(refreshes, 1);

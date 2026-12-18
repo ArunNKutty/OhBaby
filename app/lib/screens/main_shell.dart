@@ -9,13 +9,12 @@ import '../models/trends.dart';
 import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../sheets/invite_sheet.dart';
-import '../sync/sync_service.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'calendar_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
-import 'shared_log_screen.dart';
+import 'join_family.dart';
 import 'today_screen.dart';
 import 'trends_screen.dart';
 
@@ -31,7 +30,6 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _tab = 0;
-  bool _restoring = false;
   late final StreamSubscription<void> _arrivals;
 
   /// The day shown on Today. Trends sets it when a day is tapped.
@@ -44,7 +42,6 @@ class _MainShellState extends State<MainShell> {
     _arrivals = inviteArrivals.listen((_) {
       final invite = takeInvite();
       if (invite == null || !mounted || !store.signedIn) return;
-      if (_restoring) setState(() => _restoring = false);
       _handleInvite(invite);
     });
     final recovery = SessionRecovery.restore(store, takeRecovery());
@@ -55,29 +52,6 @@ class _MainShellState extends State<MainShell> {
     final invite = takeInvite();
     if (invite != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _handleInvite(invite));
-    } else if (store.signedIn && store.api != null) {
-      _restoring = store.activeSharedId != null;
-      _loadSharedLogs();
-    }
-  }
-
-  Future<void> _loadSharedLogs() async {
-    final store = widget.store;
-    try {
-      final family = await SyncService(store).family();
-      if (!mounted || !_restoring) return;
-      final log = family.shared.where((log) => log.id == store.activeSharedId).firstOrNull;
-      if (log != null) {
-        openSharedLog(context, store, log);
-      } else {
-        store.selectSharedLog(null);
-      }
-    } catch (_) {
-      if (mounted && _restoring) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not reopen the shared log. Try Profile → Family.')));
-      }
-    } finally {
-      if (mounted && _restoring) setState(() => _restoring = false);
     }
   }
 
@@ -109,7 +83,6 @@ class _MainShellState extends State<MainShell> {
     } else {
       await _confirmInvite(invite);
     }
-    if (mounted) await _loadSharedLogs();
   }
 
   Future<void> _confirmInvite(String invite) async {
@@ -117,7 +90,7 @@ class _MainShellState extends State<MainShell> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Join a family?'),
-        content: Text('Join as ${widget.store.userEmail} to track the same baby together? Your personal log stays separate.'),
+        content: Text('Join as ${widget.store.userEmail} to track the same baby together? This phone will then show the family’s log, and anything you logged on your own stays saved in your account.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Join')),
@@ -142,24 +115,6 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    if (_restoring) {
-      return Scaffold(
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            const Text('Opening shared log…'),
-            TextButton(
-              onPressed: () {
-                setState(() => _restoring = false);
-                widget.store.selectSharedLog(null);
-              },
-              child: const Text('Switch to personal log'),
-            ),
-          ]),
-        ),
-      );
-    }
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -184,16 +139,20 @@ class _MainShellState extends State<MainShell> {
           ],
         ),
       ),
-      floatingActionButton: _tab == 0
-          ? FloatingActionButton.extended(
-              onPressed: () => showAddEntry(context, widget.store),
-              backgroundColor: c.primary,
-              foregroundColor: c.onPrimary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              icon: const Icon(Icons.add),
-              label: const Text('Add an entry', style: TextStyle(fontSize: 16)),
-            )
-          : null,
+      // A viewer in a family can look, not add.
+      floatingActionButton: ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) => _tab == 0 && widget.store.canEdit
+            ? FloatingActionButton.extended(
+                onPressed: () => showAddEntry(context, widget.store),
+                backgroundColor: c.primary,
+                foregroundColor: c.onPrimary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                icon: const Icon(Icons.add),
+                label: const Text('Add an entry', style: TextStyle(fontSize: 16)),
+              )
+            : const SizedBox.shrink(),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) {

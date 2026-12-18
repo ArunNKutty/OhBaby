@@ -12,7 +12,6 @@ import '../theme.dart';
 import '../widgets/appointments.dart';
 import '../widgets/common.dart';
 import '../widgets/timeline.dart';
-import 'shared_log_screen.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key, required this.store, required this.day, required this.onOpenCalendar});
@@ -209,13 +208,6 @@ class _TodayScreenState extends State<TodayScreen> {
                 ],
               ),
             ),
-            for (final log in store.sharedLogs)
-              ListTile(
-                leading: const Icon(Icons.people_outline),
-                title: Text('Open ${log.name}’s shared log'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => openSharedLog(context, store, log),
-              ),
             if (appointment != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -226,24 +218,31 @@ class _TodayScreenState extends State<TodayScreen> {
                   onDismiss: () => store.dismissAppointment(appointment.id),
                 ),
               ),
-            const Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 10), child: SectionLabel('Quick add')),
-            SizedBox(
-              height: 64,
-              child: Semantics(
-                container: true,
-                child: ListView(
-                  // Back to the start when a timer begins or ends, so the
-                  // button that moved to the front is in view.
-                  key: ValueKey(store.liveTimer?.type),
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  children: [
-                    for (final chip in _quickAdd()) Padding(padding: const EdgeInsets.only(right: 10), child: chip),
-                  ],
+            if (store.canEdit) ...[
+              const Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 10), child: SectionLabel('Quick add')),
+              SizedBox(
+                height: 64,
+                child: Semantics(
+                  container: true,
+                  child: ListView(
+                    // Back to the start when a timer begins or ends, so the
+                    // button that moved to the front is in view.
+                    key: ValueKey(store.liveTimer?.type),
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    children: [
+                      for (final chip in _quickAdd()) Padding(padding: const EdgeInsets.only(right: 10), child: chip),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 22),
+              const SizedBox(height: 22),
+            ] else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                child: Text('View only: you see the same log as the family, but cannot add or change entries.',
+                    style: textTheme.bodyMedium),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: AppCard(
@@ -281,25 +280,30 @@ class _TodayScreenState extends State<TodayScreen> {
                       )
                     else ...[
                       for (var i = 0; i < entries.length; i++)
-                        Dismissible(
-                          key: ValueKey(entries[i].id),
-                          direction: DismissDirection.endToStart,
-                          background: Container(
-                            alignment: Alignment.centerRight,
-                            padding: const EdgeInsets.only(right: 16),
-                            decoration: BoxDecoration(color: context.colors.pill, borderRadius: BorderRadius.circular(12)),
-                            child: Icon(Icons.delete_outline, color: context.colors.ink),
+                        if (!store.canEdit)
+                          TimelineRow(entry: entries[i], first: i == 0, last: i == entries.length - 1)
+                        else
+                          Dismissible(
+                            key: ValueKey(entries[i].id),
+                            direction: DismissDirection.endToStart,
+                            background: Container(
+                              alignment: Alignment.centerRight,
+                              padding: const EdgeInsets.only(right: 16),
+                              decoration: BoxDecoration(color: context.colors.pill, borderRadius: BorderRadius.circular(12)),
+                              child: Icon(Icons.delete_outline, color: context.colors.ink),
+                            ),
+                            onDismissed: (_) => _swiped(entries[i]),
+                            child: TimelineRow(
+                              entry: entries[i],
+                              first: i == 0,
+                              last: i == entries.length - 1,
+                              onTap: () => openEntrySheet(context, store, entries[i].type, existing: entries[i]),
+                            ),
                           ),
-                          onDismissed: (_) => _swiped(entries[i]),
-                          child: TimelineRow(
-                            entry: entries[i],
-                            first: i == 0,
-                            last: i == entries.length - 1,
-                            onTap: () => openEntrySheet(context, store, entries[i].type, existing: entries[i]),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Text('Tap to edit · swipe left to delete', style: textTheme.bodySmall?.copyWith(color: context.colors.muted)),
+                      if (store.canEdit) ...[
+                        const SizedBox(height: 12),
+                        Text('Tap to edit · swipe left to delete', style: textTheme.bodySmall?.copyWith(color: context.colors.muted)),
+                      ],
                     ],
                   ],
                 ),

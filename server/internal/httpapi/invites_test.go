@@ -78,6 +78,9 @@ func TestFamilyInvite(t *testing.T) {
 		}
 	}
 
+	// Nobody can be invited to a baby its owner has left for a family.
+	call("POST", "/v1/babies/"+editorBaby+"/invites", editor, body, 404)
+
 	// Members see who joined, but never a pending invite or a code.
 	pending, _ := create(body)
 	for _, who := range []string{viewer, editor} {

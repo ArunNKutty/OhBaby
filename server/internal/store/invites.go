@@ -21,7 +21,8 @@ func (s *Store) CreateInvite(ctx context.Context, user, baby string, invite Invi
 		INSERT INTO family_invites (code, baby_id, name, relationship, can_edit)
 		SELECT ?, baby_id, ?, ?, ? FROM memberships
 		WHERE user_id = ? AND baby_id = ? AND role = 'owner'
-		RETURNING id::VARCHAR, created_at`, invite.Code, invite.Name, invite.Relationship, invite.CanEdit, user, baby).
+			AND NOT EXISTS (SELECT 1 FROM memberships WHERE user_id = ? AND role = 'partner')
+		RETURNING id::VARCHAR, created_at`, invite.Code, invite.Name, invite.Relationship, invite.CanEdit, user, baby, user).
 		Scan(&invite.ID, &invite.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invite{}, ErrNotFound

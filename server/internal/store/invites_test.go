@@ -132,6 +132,12 @@ func TestMembersFromEarlierInvites(t *testing.T) {
 			t.Fatalf("mutual invites: %+v %v", list, err)
 		}
 	}
+	// Only the invite that made a member is left, so nobody reads as joined
+	// without access, and the second owner can invite that person again.
+	var left int
+	if err := db.db.QueryRowContext(ctx, `SELECT count(*) FROM family_invites WHERE accepted_by IS NOT NULL`).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("accepted invites left: %d %v", left, err)
+	}
 	if err := db.access(ctx, owner, baby, true); err != nil {
 		t.Fatalf("owner: %v", err)
 	}

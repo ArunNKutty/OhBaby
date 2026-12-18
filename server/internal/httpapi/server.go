@@ -62,6 +62,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/babies", s.listBabies)
 	s.mux.HandleFunc("POST /v1/babies", s.createBaby)
 	s.mux.HandleFunc("PATCH /v1/babies/{id}", s.updateBaby)
+	s.mux.HandleFunc("GET /v1/babies/{id}/photo", s.getPhoto)
+	s.mux.HandleFunc("PUT /v1/babies/{id}/photo", s.putPhoto)
 	s.mux.HandleFunc("GET /v1/babies/{id}/invites", s.family)
 	s.mux.HandleFunc("POST /v1/babies/{id}/invites", s.createInvite)
 	s.mux.HandleFunc("DELETE /v1/babies/{id}/invites/{inviteId}", s.revokeInvite)

@@ -67,7 +67,12 @@ class FeedingStore extends ChangeNotifier {
   String? get accessToken => _meta['access_token'];
   String? get refreshToken => _meta['refresh_token'];
   Map<String, String> get outbox => Map.unmodifiable(_outbox);
-  String? get syncToken => _meta['sync_token'];
+  // v2: phones that stored shifted times pull the whole log once more.
+  String? get syncToken => _meta['sync_token_v2'];
+  int get photoVersion => int.parse(_meta['photo_version'] ?? '0');
+
+  /// The photo changed here and the server has not heard yet.
+  bool get photoDirty => _meta['photo_dirty'] == '1';
   String get appointmentsSyncToken => _meta['appointments_sync_token'] ?? '0';
 
   /// The first appointment that is not over yet.
@@ -317,8 +322,24 @@ class FeedingStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Device-only: the photo is never sent to the server.
   Future<void> setBabyPhoto(Uint8List? bytes) async {
+    await _storePhoto(bytes);
+    await _putMeta('photo_dirty', '1');
+    unawaited(_afterChange());
+  }
+
+  /// The server has this version of the photo now.
+  Future<void> markPhotoSynced(int version) async {
+    await _putMeta('photo_version', '$version');
+    await _putMeta('photo_dirty', '0');
+  }
+
+  Future<void> applyPhotoFromServer(Uint8List? bytes, int version) async {
+    await _storePhoto(bytes);
+    await markPhotoSynced(version);
+  }
+
+  Future<void> _storePhoto(Uint8List? bytes) async {
     _babyPhoto = bytes;
     await _repo.setBlob('baby_photo', bytes);
     notifyListeners();
@@ -405,7 +426,7 @@ class FeedingStore extends ChangeNotifier {
     if (refreshToken != null) await _putMeta('refresh_token', refreshToken);
   }
 
-  Future<void> setSyncToken(String token) => _putMeta('sync_token', token);
+  Future<void> setSyncToken(String token) => _putMeta('sync_token_v2', token);
 
   /// Switches to a baby the account already has on the server, so signing in on
   /// another device shows the same log. Entries not yet sent follow the baby,
@@ -417,8 +438,10 @@ class FeedingStore extends ChangeNotifier {
     await _putMeta('baby_name', _babyName);
     await _putMeta('baby_birth_date', birthDate ?? '');
     await _putMeta('baby_dirty', '0');
-    await _putMeta('sync_token', '0');
+    await _putMeta('sync_token_v2', '0');
     await _putMeta('appointments_sync_token', '0');
+    await _putMeta('photo_version', '0');
+    await _putMeta('photo_dirty', '0');
     notifyListeners();
   }
 
@@ -430,7 +453,9 @@ class FeedingStore extends ChangeNotifier {
     'baby_dirty',
     'baby_team',
     'baby_can_edit',
-    'sync_token',
+    'sync_token_v2',
+    'photo_version',
+    'photo_dirty',
     'appointments_sync_token',
     'live_timer',
     'dismissed_appointments',
@@ -449,7 +474,7 @@ class FeedingStore extends ChangeNotifier {
   /// keeps, so it goes. The account, the appearance and the anonymous id stay.
   Future<void> switchBaby(String id, String name, {String? birthDate, required bool team, bool canEdit = true}) async {
     final keep = {..._meta}..removeWhere((key, _) => _babyKeys.contains(key));
-    // The photo exists only on this phone, so it is kept for its baby.
+    // A photo not sent yet exists only on this phone, so it is kept for its baby.
     final oldPhoto = _babyPhoto;
     if (oldPhoto != null) keep['photo:$_babyId'] = base64Encode(oldPhoto);
     final photoOfNew = keep.remove('photo:$id');
@@ -473,9 +498,9 @@ class FeedingStore extends ChangeNotifier {
     await _putMeta('baby_dirty', '0');
     await _putMeta('baby_team', team ? '1' : '0');
     await _putMeta('baby_can_edit', canEdit ? '1' : '0');
-    await _putMeta('sync_token', '0');
+    await _putMeta('sync_token_v2', '0');
     await _putMeta('appointments_sync_token', '0');
-    if (photoOfNew != null) await setBabyPhoto(base64Decode(photoOfNew));
+    if (photoOfNew != null) await _storePhoto(base64Decode(photoOfNew));
     notifyListeners();
   }
 

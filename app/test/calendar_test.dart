@@ -329,7 +329,7 @@ void main() {
       await SyncService(store).syncNow();
       expect(store.syncError, isNull);
       expect(server.requests.map(Uri.decodeFull),
-          ['PUT mine', 'DELETE gone?at=${testNow.toUtc().toIso8601String()}', 'GET appointments?since=0']);
+          ['PUT mine', 'DELETE gone?at=${testNow.toUtc().toIso8601String()}', 'GET appointments?since=0', 'GET photo?have=0']);
       expect(store.outbox, isEmpty);
       expect(store.appointments.map((a) => a.id), ['mine', 'theirs']);
 
@@ -338,7 +338,7 @@ void main() {
         {...visit('theirs', testNow).toJson(), 'deleted': true},
       ];
       await SyncService(store).syncNow();
-      expect(server.requests, ['GET appointments?since=7']);
+      expect(server.requests, ['GET appointments?since=7', 'GET photo?have=0']);
       expect(store.appointments.map((a) => a.id), ['mine']);
     });
 

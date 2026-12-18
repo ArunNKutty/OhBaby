@@ -51,10 +51,8 @@ Entry? entryFromApi(Map<String, dynamic> json) {
   final type = entryTypeFromApi(json['type'] as String? ?? '');
   if (type == null) return null;
   final offset = (json['utc_offset_min'] as num?)?.toInt() ?? 0;
-  DateTime local(String raw) {
-    final utc = DateTime.parse(raw).toUtc();
-    return DateTime.fromMillisecondsSinceEpoch(utc.millisecondsSinceEpoch + offset * 60000);
-  }
+  // The instant is already UTC. The offset only says where it was logged.
+  DateTime local(String raw) => DateTime.parse(raw).toLocal();
 
   int n(String key) => (json[key] as num?)?.toInt() ?? 0;
   String s(String key) => json[key] as String? ?? '';

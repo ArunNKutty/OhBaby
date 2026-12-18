@@ -472,7 +472,7 @@ void main() {
     expect(store.entries, isEmpty, reason: 'the family’s entries are not kept');
     expect(store.appointments, isEmpty);
     expect(store.liveTimer, isNull);
-    expect(requests.last, 'GET /v1/babies/$own/appointments');
+    expect(requests.last, 'GET /v1/babies/$own/photo');
   });
 
   test('losing access without a baby of its own starts a new one', () async {

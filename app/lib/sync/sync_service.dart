@@ -230,7 +230,8 @@ class SyncService {
   Future<void> _patchBaby(ApiClient api) async {
     await _authed(api, 'PATCH', '/v1/babies/${store.babyId}', body: {
       'name': store.babyName,
-      'birth_date': store.birthDate == null ? null : _isoDate(store.birthDate!),
+      // Left out when unknown here: null would erase the one a family member added.
+      if (store.birthDate != null) 'birth_date': _isoDate(store.birthDate!),
     });
     await store.markBabySynced();
   }

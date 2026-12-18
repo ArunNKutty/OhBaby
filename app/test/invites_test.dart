@@ -612,6 +612,21 @@ void main() {
     expect(requests, isNot(contains('PATCH /v1/babies/owners-baby')));
   });
 
+  test('renaming without knowing the birth date does not erase it for the family', () async {
+    final store = await newStore();
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    await store.setBabyName('Ada');
+    final bodies = <Map<String, dynamic>>[];
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.method == 'PATCH') bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+      if (req.url.path == '/v1/babies') return json({'babies': [teamBaby()]});
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await SyncService(store).syncNow();
+    expect(bodies, [{'name': 'Ada'}]);
+  });
+
   testWidgets('joining without a connection still joins, and says when the log appears', (tester) async {
     phoneSize(tester);
     final store = await newStore();

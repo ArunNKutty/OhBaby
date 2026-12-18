@@ -77,6 +77,8 @@ class _FamilyCardState extends State<FamilyCard> {
             : 'Track ${store.babyName} together. Invite a partner, grandparent or nanny to add and see entries.'),
         const SizedBox(height: 12),
         _person('$owner (you)', store.userEmail ?? '', member ? permissions[store.canEdit]! : 'Owner'),
+        // The list holds invites only, so the owner is added here.
+        if (member) _person('Parent', 'Started this family', 'Owner'),
         FutureBuilder<List<FamilyInvite>>(
           future: _family,
           builder: (context, snapshot) {

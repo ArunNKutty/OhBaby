@@ -222,7 +222,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const Divider(),
                     _ProfileRow(
                       label: 'Date of birth',
-                      value: birth == null ? 'Add' : DateFormat('d MMM y').format(birth),
+                      value: birth == null ? (store.canEdit ? 'Add' : 'Not set') : DateFormat('d MMM y').format(birth),
                       onTap: store.canEdit ? _editBirthDate : null,
                     ),
                   ],

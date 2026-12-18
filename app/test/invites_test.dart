@@ -420,6 +420,7 @@ void main() {
     await tester.tap(find.text('Name'));
     await tester.pumpAndSettle();
     expect(find.text("Baby's name"), findsNothing);
+    expect(find.text('Not set'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('part of Bea’s family'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Invite someone'), findsNothing);
     expect(find.text('Got an invite? Join a family'), findsNothing);
@@ -674,6 +675,7 @@ void main() {
     expect(find.text('View only'), findsWidgets);
     expect(find.text('Nisha'), findsOneWidget);
     expect(find.text('Joined'), findsOneWidget);
+    expect(find.text('Owner'), findsOneWidget);
     expect(find.byTooltip('Remove access'), findsNothing);
     expect(find.text('Invite someone'), findsNothing);
   });

@@ -106,6 +106,11 @@ void main() {
     expect(vaccineName(p.vaccines.single), 'Hepatitis B dose 2');
   });
 
+  test('one a day is singular', () {
+    final p = passport([entry(EntryType.breast, day(12), left: const Duration(minutes: 9)), entry(EntryType.bottle, day(12), ml: 60)]);
+    expect([for (final a in p.averages.skip(1)) a.detail], ['1 session a day', '1 bottle a day']);
+  });
+
   test('a longer window stops at the first day logged', () {
     expect(passport(logged, window: 30).days, 8);
     expect(passport([entry(EntryType.diaper, day(13), diaper: DiaperKind.wet)]).days, 0);

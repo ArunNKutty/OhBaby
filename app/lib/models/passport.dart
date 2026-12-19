@@ -34,6 +34,12 @@ String _per(int total, int days) {
   return v.endsWith('.0') ? v.substring(0, v.length - 2) : v;
 }
 
+/// "1 session a day", "0.5 sessions a day".
+String _times(int total, int days, String noun) {
+  final n = _per(total, days);
+  return '$n $noun${n == '1' ? '' : 's'} a day';
+}
+
 /// What the Health passport shows, worked out from what is already logged.
 class Passport {
   Passport._({
@@ -154,11 +160,11 @@ class Passport {
     return [
       if (feeds > 0) Average(null, 'Feeds', '${_per(feeds, days)} a day'),
       if (breast.isNotEmpty)
-        Average(EntryType.breast, 'Breastfeeding', time(totals.breast), '${_per(breast.length, days)} sessions a day'),
+        Average(EntryType.breast, 'Breastfeeding', time(totals.breast), _times(breast.length, days, 'session')),
       if (formula.isNotEmpty)
-        Average(EntryType.bottle, 'Formula', ml(totals.formulaMl), '${_per(formula.length, days)} bottles a day'),
+        Average(EntryType.bottle, 'Formula', ml(totals.formulaMl), _times(formula.length, days, 'bottle')),
       if (milk.isNotEmpty)
-        Average(EntryType.breastMilk, 'Breast milk by bottle', ml(totals.breastMilkMl), '${_per(milk.length, days)} bottles a day'),
+        Average(EntryType.breastMilk, 'Breast milk by bottle', ml(totals.breastMilkMl), _times(milk.length, days, 'bottle')),
       if (totals.pumpedMl > 0) Average(EntryType.pump, 'Pumped', ml(totals.pumpedMl)),
       if (diapers.isNotEmpty)
         Average(EntryType.diaper, 'Diapers', '${_per(diapers.length, days)} a day',

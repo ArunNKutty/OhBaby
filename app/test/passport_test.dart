@@ -74,6 +74,23 @@ void main() {
     expect(passport([entry(EntryType.bottle, DateTime(2026, 9, 13), ml: 60)], window: 30).averages.first.value, '<0.1 a day');
   });
 
+  test("a vitamin goes by its note, and a newborn is not \"born\" twice", () {
+    final p = Passport.of(
+      entries: [
+        Entry(id: 'v', type: EntryType.routine, start: day(12), end: day(12), title: 'Vitamin or probiotic', notes: 'Vitamin D drops'),
+        entry(EntryType.routine, day(11), title: 'Vitamin or probiotic'),
+      ],
+      appointments: const [],
+      name: 'Mia',
+      birth: testNow,
+      now: testNow,
+      window: 7,
+    );
+    expect([for (final m in p.medicines) m.name], ['Vitamin D drops', 'Vitamin or probiotic']);
+    expect(p.born, 'Born 13 Oct 2026');
+    expect(p.subtitle, 'Born 13 Oct 2026 · Updated 13 Oct 2026');
+  });
+
   test('a longer window stops at the first day logged', () {
     expect(passport(logged, window: 30).days, 8);
     expect(passport([entry(EntryType.diaper, day(13), diaper: DiaperKind.wet)]).days, 0);

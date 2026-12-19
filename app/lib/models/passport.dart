@@ -161,12 +161,18 @@ class Passport {
 
   String get title => 'Health passport: $name';
 
+  /// Empty without a date of birth, and on the day itself, which would read "Born … Born today".
+  String get _age {
+    final b = birth;
+    final age = b == null ? '' : ageLabel(b, now);
+    return age == 'Born today' ? '' : age;
+  }
+
   /// "Born 3 Oct 2026 · 10 days old", or null without a date of birth.
   String? get born {
     final b = birth;
     if (b == null) return null;
-    final age = ageLabel(b, now);
-    return ['Born ${_day(b)}', if (age.isNotEmpty) age].join(' · ');
+    return ['Born ${_day(b)}', if (_age.isNotEmpty) _age].join(' · ');
   }
 
   /// The passport in words, for copying and for the PDF.
@@ -209,9 +215,8 @@ class Passport {
 
   String get subtitle {
     final b = birth;
-    final age = b == null ? '' : ageLabel(b, now);
     return [
-      if (b != null) 'Born ${_day(b)}${age.isEmpty ? '' : ' ($age)'}',
+      if (b != null) 'Born ${_day(b)}${_age.isEmpty ? '' : ' ($_age)'}',
       'Updated ${_day(now)}',
     ].join(' · ');
   }

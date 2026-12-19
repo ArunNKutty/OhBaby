@@ -91,6 +91,16 @@ void main() {
     expect(p.subtitle, 'Born 13 Oct 2026 · Updated 13 Oct 2026');
   });
 
+  test('a tiny amount that was logged never averages to zero', () {
+    final p = passport([
+      entry(EntryType.breast, day(6), left: const Duration(minutes: 6)),
+      entry(EntryType.bottle, day(6), ml: 3),
+    ]);
+    final rows = {for (final a in p.averages) a.label: a.value};
+    expect(rows['Breastfeeding'], '<1 m a day');
+    expect(rows['Formula'], '<1 ml a day');
+  });
+
   test('a longer window stops at the first day logged', () {
     expect(passport(logged, window: 30).days, 8);
     expect(passport([entry(EntryType.diaper, day(13), diaper: DiaperKind.wet)]).days, 0);

@@ -140,8 +140,16 @@ class Passport {
     final formula = of(EntryType.bottle);
     final milk = of(EntryType.breastMilk);
     final diapers = of(EntryType.diaper);
-    String ml(int total) => '${(total / days).round()} ml a day';
-    String time(Duration total) => '${formatDuration(Duration(microseconds: total.inMicroseconds ~/ days))} a day';
+    // "<1" rather than "0" for something that was logged, as with the counts.
+    String ml(int total) {
+      final v = (total / days).round();
+      return '${v == 0 && total > 0 ? '<1' : v} ml a day';
+    }
+
+    String time(Duration total) {
+      final v = Duration(microseconds: total.inMicroseconds ~/ days);
+      return '${v.inMinutes == 0 && total > Duration.zero ? '<1 m' : formatDuration(v)} a day';
+    }
     final feeds = list.where((e) => e.isFeed).length;
     // Only what was logged: "0 diapers" would read as a warning sign.
     return [

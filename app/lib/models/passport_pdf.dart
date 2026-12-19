@@ -23,6 +23,8 @@ Future<Uint8List> passportPdf(Passport p, {required pw.Font regular, required pw
       line(p.title, size: 20, strong: true),
       line(p.subtitle, color: PdfColors.grey700),
       for (final (heading, lines) in p.sections) ...[
+        // Keeps a heading with its first rows.
+        pw.NewPage(freeSpace: 70),
         pw.SizedBox(height: 12),
         line(heading, size: 13, strong: true),
         pw.Divider(height: 6, thickness: 0.5, color: PdfColors.grey400),

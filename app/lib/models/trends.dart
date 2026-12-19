@@ -12,7 +12,8 @@ bool isSameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month
 
 /// "3 days old", "5 weeks old", "1 month old", "2 years old".
 String ageLabel(DateTime birth, DateTime now) {
-  final days = DateTime(now.year, now.month, now.day).difference(DateTime(birth.year, birth.month, birth.day)).inDays;
+  // Counted in UTC, where every day has 24 hours.
+  final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(birth.year, birth.month, birth.day)).inDays;
   if (days < 0) return '';
   if (days == 0) return 'Born today';
   String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} old';

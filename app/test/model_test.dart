@@ -241,6 +241,8 @@ void main() {
 
   test('age label', () {
     final now = DateTime(2026, 10, 13);
+    // Across a spring clock change; this bites when run with TZ=Europe/London.
+    expect(ageLabel(DateTime(2026, 3, 27), DateTime(2026, 4, 10)), '2 weeks old');
     expect(ageLabel(DateTime(2026, 10, 13), now), 'Born today');
     expect(ageLabel(DateTime(2026, 10, 12), now), '1 day old');
     expect(ageLabel(DateTime(2026, 9, 20), now), '3 weeks old');

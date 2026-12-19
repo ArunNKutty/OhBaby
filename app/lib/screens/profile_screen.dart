@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card.dart';
 import 'login_screen.dart';
+import 'passport_screen.dart';
 
 /// "3 days old", "5 weeks old", "1 month old", "2 years old".
 String ageLabel(DateTime birth, DateTime now) {
@@ -231,6 +232,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             if (_error != null)
               Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Text(_error!, style: TextStyle(color: c.ink, fontWeight: FontWeight.w700))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: AppCard(
+                padding: EdgeInsets.zero,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    leading: CircleAvatar(radius: 22, backgroundColor: c.primary, child: Icon(Icons.health_and_safety_outlined, color: c.onPrimary)),
+                    title: Text('Health passport', style: textTheme.titleMedium),
+                    subtitle: Text(
+                      'Latest measurements, vaccines, medicines and daily averages to share with your doctor',
+                      style: TextStyle(fontSize: 13, color: c.muted),
+                    ),
+                    trailing: Icon(Icons.chevron_right, color: c.ink),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PassportScreen(store: store))),
+                  ),
+                ),
+              ),
+            ),
             const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Appearance')),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),

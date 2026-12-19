@@ -192,6 +192,9 @@ void main() {
     await pumpApp(tester, store);
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Dark'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.text('Dark'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     expect(store.themeMode, ThemeMode.dark);

@@ -128,7 +128,7 @@ class _PassportScreenState extends State<PassportScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(p.name, style: textTheme.titleLarge),
-                                  Text(p.born ?? 'Add the date of birth in Profile', style: textTheme.bodyMedium),
+                                  Text(p.born ?? (widget.store.canEdit ? 'Add the date of birth in Profile' : 'Date of birth not set'), style: textTheme.bodyMedium),
                                   Text('Updated ${DateFormat('d MMM yyyy, HH:mm').format(p.now)}', style: muted),
                                 ],
                               ),

@@ -30,14 +30,18 @@ class _PassportScreenState extends State<PassportScreen> {
   bool _sharing = false;
 
   // Loaded ahead of the tap: browsers only open the share sheet soon after one.
-  late final Future<ByteData> _regular = rootBundle.load('assets/fonts/Nunito-Regular.ttf');
-  late final Future<ByteData> _bold = rootBundle.load('assets/fonts/Nunito-Bold.ttf');
+  late Future<ByteData> _regular;
+  late Future<ByteData> _bold;
+
+  void _loadFonts() {
+    _regular = rootBundle.load('assets/fonts/Nunito-Regular.ttf')..ignore();
+    _bold = rootBundle.load('assets/fonts/Nunito-Bold.ttf')..ignore();
+  }
 
   @override
   void initState() {
     super.initState();
-    _regular.ignore();
-    _bold.ignore();
+    _loadFonts();
   }
 
   Passport _passport() {
@@ -72,6 +76,7 @@ class _PassportScreenState extends State<PassportScreen> {
         ));
       }
     } catch (_) {
+      _loadFonts(); // A font that did not load is tried again next time.
       await _copy(passport, 'The PDF could not be shared. The text was copied instead.');
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -100,7 +105,8 @@ class _PassportScreenState extends State<PassportScreen> {
           builder: (context, _) {
             final p = _passport();
             final date = DateFormat('d MMM yyyy');
-            final short = DateFormat('d MMM');
+            // The year only when it is not this one.
+            String short(DateTime d) => DateFormat(d.year == p.now.year ? 'd MMM' : 'd MMM y').format(d);
             return Column(
               children: [
                 Padding(
@@ -147,7 +153,7 @@ class _PassportScreenState extends State<PassportScreen> {
                               title: m.title,
                               subtitle: [
                                 date.format(m.latest.at),
-                                if (m.previous != null) '${formatChange(m.change!, m.unit)} since ${short.format(m.previous!.at)}',
+                                if (m.previous != null) '${formatChange(m.change!, m.unit)} since ${short(m.previous!.at)}',
                               ].join(' · '),
                               trailing: latestReading(m),
                             ),
@@ -169,8 +175,8 @@ class _PassportScreenState extends State<PassportScreen> {
                             _Row(
                               icon: Icons.medication_liquid_outlined,
                               title: m.name,
-                              subtitle: m.count == 1 ? 'Once' : '${m.count} times since ${short.format(m.first)}',
-                              trailing: 'Last ${short.format(m.last)}',
+                              subtitle: m.count == 1 ? 'Once' : '${m.count} times since ${short(m.first)}',
+                              trailing: 'Last ${short(m.last)}',
                             ),
                         ],
                       ),

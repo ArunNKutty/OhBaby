@@ -125,6 +125,15 @@ void main() {
     expect(p.text, contains('DAILY AVERAGES: not enough logged yet'));
   });
 
+  testWidgets('a date from another year says which', (tester) async {
+    phoneSize(tester);
+    final store = await newStore(signedIn: false);
+    await store.upsert(entry(EntryType.other, DateTime(2025, 10, 8), title: 'Medicine', value: 'Iron'));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: PassportScreen(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.text('Last 8 Oct 2025'), findsOneWidget);
+  });
+
   testWidgets('a PDF is made even with long notes and letters the font lacks', (tester) async {
     await tester.runAsync(() async {
       final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/Nunito-Regular.ttf'));

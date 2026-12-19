@@ -5,7 +5,6 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../data/feeding_store.dart';
-import '../models/entry.dart';
 import '../models/passport.dart';
 import '../models/passport_pdf.dart';
 import '../models/trends.dart';
@@ -190,18 +189,14 @@ class _PassportScreenState extends State<PassportScreen> {
                           selected: _window,
                           onChanged: (v) => setState(() => _window = v),
                         ),
-                        empty: 'Averages appear after the first full day.',
+                        empty: p.days == 0 ? 'Averages appear after the first full day.' : 'Nothing was logged on those days.',
                         caption: p.days < _window
                             ? 'Over the ${p.days == 1 ? '1 finished day' : '${p.days} finished days'} logged so far.'
                             : 'Over the last $_window finished days.',
                         rows: [
                           for (final a in p.averages)
                             _Row(
-                              icon: a.type == null
-                                  ? Icons.restaurant
-                                  : a.type == EntryType.routine
-                                      ? Icons.bedtime_outlined
-                                      : iconFor(a.type!),
+                              icon: a.type == null ? Icons.restaurant : iconFor(a.type!),
                               title: a.label,
                               subtitle: a.detail,
                               trailing: a.value,

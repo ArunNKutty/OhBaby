@@ -71,16 +71,15 @@ class Passport {
   }) {
     final newest = entries.toList()..sort((a, b) => b.start.compareTo(a.start));
 
-    // One series per title and unit, so kg is never compared with lb.
+    // One series per title and unit, so kg is never compared with lb. A dose is
+    // not a measurement of the baby, even when it is a number.
+    final measured = newest.where((e) => e.title != 'Medicine' && e.title != 'Vaccine');
     final readings = [
-      for (final unit in {for (final e in newest) e.unit}) ...trends.measurements(newest.where((e) => e.unit == unit)),
-    ];
-    int rank(Measurement m) {
-      final i = measurementOrder.indexOf(m.title);
-      return i < 0 ? measurementOrder.length : i;
-    }
-
-    readings.sort((a, b) => rank(a) != rank(b) ? rank(a).compareTo(rank(b)) : b.latest.at.compareTo(a.latest.at));
+      for (final unit in {for (final e in measured) e.unit}) ...trends.measurements(measured.where((e) => e.unit == unit)),
+    ]..sort((a, b) {
+        final byRank = measurementRank(a.title).compareTo(measurementRank(b.title));
+        return byRank != 0 ? byRank : b.latest.at.compareTo(a.latest.at);
+      });
 
     final uses = <String, List<Entry>>{};
     final names = <String, String>{};
@@ -88,7 +87,7 @@ class Passport {
       final String fallback;
       final String given;
       if (e.type == EntryType.other && e.title == 'Medicine') {
-        (fallback, given) = ('Medicine', e.value.trim());
+        (fallback, given) = ('Medicine', '${e.value} ${e.unit}'.trim());
       } else if (e.type == EntryType.routine && e.title == 'Vitamin or probiotic') {
         (fallback, given) = ('Vitamin or probiotic', e.notes.trim());
       } else {
@@ -99,10 +98,12 @@ class Passport {
       uses.putIfAbsent(medicine.toLowerCase(), () => []).add(e);
     }
 
-    // Finished days only, and none from before logging began.
+    // Finished days only, and none from before the daily log began: a vaccine or
+    // weight dated back to birth must not thin out the averages.
+    final daily = newest.where((e) => e.isFeed || e.type == EntryType.pump || e.type == EntryType.diaper);
     final today = dateOnly(now);
     var from = DateTime(today.year, today.month, today.day - window);
-    final first = newest.isEmpty ? today : dateOnly(newest.last.start);
+    final first = daily.isEmpty ? today : dateOnly(daily.last.start);
     if (first.isAfter(from)) from = first;
     // Counted in UTC, where every day has 24 hours.
     final days = DateTime.utc(today.year, today.month, today.day)
@@ -139,13 +140,12 @@ class Passport {
     final formula = of(EntryType.bottle);
     final milk = of(EntryType.breastMilk);
     final diapers = of(EntryType.diaper);
-    final sleep = list
-        .where((e) => e.type == EntryType.routine && e.title == 'Sleep' && e.end.isAfter(e.start))
-        .fold(Duration.zero, (sum, e) => sum + e.end.difference(e.start));
     String ml(int total) => '${(total / days).round()} ml a day';
     String time(Duration total) => '${formatDuration(Duration(microseconds: total.inMicroseconds ~/ days))} a day';
+    final feeds = list.where((e) => e.isFeed).length;
+    // Only what was logged: "0 diapers" would read as a warning sign.
     return [
-      Average(null, 'Feeds', '${_per(list.where((e) => e.isFeed).length, days)} a day'),
+      if (feeds > 0) Average(null, 'Feeds', '${_per(feeds, days)} a day'),
       if (breast.isNotEmpty)
         Average(EntryType.breast, 'Breastfeeding', time(totals.breast), '${_per(breast.length, days)} sessions a day'),
       if (formula.isNotEmpty)
@@ -153,9 +153,9 @@ class Passport {
       if (milk.isNotEmpty)
         Average(EntryType.breastMilk, 'Breast milk by bottle', ml(totals.breastMilkMl), '${_per(milk.length, days)} bottles a day'),
       if (of(EntryType.pump).isNotEmpty) Average(EntryType.pump, 'Pumped', ml(totals.pumpedMl)),
-      Average(EntryType.diaper, 'Diapers', '${_per(diapers.length, days)} a day',
-          '${_per(diapers.where((e) => e.wet).length, days)} wet, ${_per(diapers.where((e) => e.dirty).length, days)} dirty'),
-      if (sleep > Duration.zero) Average(EntryType.routine, 'Sleep (logged)', time(sleep)),
+      if (diapers.isNotEmpty)
+        Average(EntryType.diaper, 'Diapers', '${_per(diapers.length, days)} a day',
+            '${_per(diapers.where((e) => e.wet).length, days)} wet, ${_per(diapers.where((e) => e.dirty).length, days)} dirty'),
     ];
   }
 
@@ -202,7 +202,7 @@ class Passport {
         ),
       (
         days == 0 ? 'DAILY AVERAGES: not enough logged yet' : 'DAILY AVERAGES (last ${days == 1 ? 'day' : '$days days'})',
-        [for (final a in averages) '${a.label}: ${a.value}${a.detail.isEmpty ? '' : ' (${a.detail})'}'],
+        days == 0 ? const [] : orNone([for (final a in averages) '${a.label}: ${a.value}${a.detail.isEmpty ? '' : ' (${a.detail})'}']),
       ),
     ];
   }

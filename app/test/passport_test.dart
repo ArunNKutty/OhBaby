@@ -26,10 +26,10 @@ final logged = [
   entry(EntryType.other, day(6), title: 'Vaccine', value: 'BCG'),
   entry(EntryType.other, day(8), title: 'Medicine', value: 'Paracetamol'),
   entry(EntryType.other, day(9), title: 'Medicine', value: 'paracetamol '),
+  entry(EntryType.diaper, day(5), diaper: DiaperKind.wet),
   entry(EntryType.breast, day(11), left: const Duration(minutes: 20)),
   entry(EntryType.bottle, day(12), ml: 140),
   entry(EntryType.diaper, day(12), diaper: DiaperKind.both),
-  entry(EntryType.routine, day(12), title: 'Sleep', length: const Duration(hours: 7)),
   // Today is not finished, so it is left out of the averages.
   entry(EntryType.bottle, day(13), ml: 999),
 ];
@@ -44,9 +44,22 @@ void main() {
     final rows = {for (final a in p.averages) a.label: a.value};
     expect(rows['Formula'], '20 ml a day');
     expect(rows['Breastfeeding'], '2 m a day');
-    expect(rows['Sleep (logged)'], '1 h a day');
     expect(rows['Feeds'], '0.3 a day');
     expect(rows.containsKey('Pumped'), isFalse);
+  });
+
+  test('back-dated records, doses and unlogged kinds do not mislead', () {
+    final p = passport([
+      entry(EntryType.other, day(1), title: 'Vaccine', value: 'BCG'),
+      entry(EntryType.other, day(12), title: 'Medicine', value: '2.5', unit: 'ml'),
+      for (var i = 0; i < 8; i++) entry(EntryType.bottle, day(12, i), ml: 50),
+    ]);
+    expect(p.days, 1);
+    expect([for (final a in p.averages) a.label], ['Feeds', 'Formula']);
+    expect(p.averages.first.value, '8 a day');
+    expect(p.medicines.single.name, '2.5 ml');
+    expect(p.measurements, isEmpty);
+    expect(passport([entry(EntryType.diaper, day(1), diaper: DiaperKind.wet)]).text, contains('(last 7 days)\nNone logged'));
   });
 
   test('a longer window stops at the first day logged', () {
@@ -96,6 +109,22 @@ void main() {
     await tester.tap(find.text('Copy'));
     await tester.pumpAndSettle();
     expect(copied, contains('12 Oct 2026: BCG'));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: PassportScreen(store: store, sharePdf: (pdf, name) async => throw Exception('no share sheet')),
+    ));
+    copied = null;
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Share'));
+      for (var i = 0; i < 100 && copied == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(copied, contains('12 Oct 2026: BCG'));
+    expect(find.text('The PDF could not be shared. The text was copied instead.'), findsOneWidget);
 
     String? shared;
     await tester.pumpWidget(const SizedBox());

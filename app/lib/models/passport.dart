@@ -28,11 +28,11 @@ class Average {
 
 String _day(DateTime d) => DateFormat('d MMM yyyy').format(d);
 
-/// "6", "6.5".
+/// "6", "6.5", and "<0.1" rather than "0" for something that was logged.
 String _per(int total, int days) {
-  if (days == 0) return '0';
-  final v = total / days;
-  return v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+  final v = (total / days).toStringAsFixed(1);
+  if (v == '0.0') return total == 0 ? '0' : '<0.1';
+  return v.endsWith('.0') ? v.substring(0, v.length - 2) : v;
 }
 
 /// What the Health passport shows, worked out from what is already logged.
@@ -152,7 +152,7 @@ class Passport {
         Average(EntryType.bottle, 'Formula', ml(totals.formulaMl), '${_per(formula.length, days)} bottles a day'),
       if (milk.isNotEmpty)
         Average(EntryType.breastMilk, 'Breast milk by bottle', ml(totals.breastMilkMl), '${_per(milk.length, days)} bottles a day'),
-      if (of(EntryType.pump).isNotEmpty) Average(EntryType.pump, 'Pumped', ml(totals.pumpedMl)),
+      if (totals.pumpedMl > 0) Average(EntryType.pump, 'Pumped', ml(totals.pumpedMl)),
       if (diapers.isNotEmpty)
         Average(EntryType.diaper, 'Diapers', '${_per(diapers.length, days)} a day',
             '${_per(diapers.where((e) => e.wet).length, days)} wet, ${_per(diapers.where((e) => e.dirty).length, days)} dirty'),

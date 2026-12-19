@@ -62,6 +62,18 @@ void main() {
     expect(passport([entry(EntryType.diaper, day(1), diaper: DiaperKind.wet)]).text, contains('(last 7 days)\nNone logged'));
   });
 
+  test('timed pumping has no amount row, and averages are never 7.0 or 0.0', () {
+    final p = passport([
+      entry(EntryType.pump, day(6), length: const Duration(minutes: 15)),
+      for (var i = 0; i < 209; i++) entry(EntryType.diaper, day(6 + i % 7, i % 24), diaper: DiaperKind.wet),
+      entry(EntryType.bottle, day(6), ml: 60),
+    ], window: 30);
+    expect([for (final a in p.averages) a.label], ['Feeds', 'Formula', 'Diapers']);
+    expect(p.averages.last.value, '29.9 a day');
+    expect(passport([for (var i = 0; i < 49; i++) entry(EntryType.diaper, day(6 + i % 7, i % 24), diaper: DiaperKind.wet)]).averages.single.value, '7 a day');
+    expect(passport([entry(EntryType.bottle, DateTime(2026, 9, 13), ml: 60)], window: 30).averages.first.value, '<0.1 a day');
+  });
+
   test('a longer window stops at the first day logged', () {
     expect(passport(logged, window: 30).days, 8);
     expect(passport([entry(EntryType.diaper, day(13), diaper: DiaperKind.wet)]).days, 0);
@@ -83,9 +95,10 @@ void main() {
 
   testWidgets('a PDF is made even with long notes and letters the font lacks', (tester) async {
     await tester.runAsync(() async {
-      final font = pw.Font.ttf(await rootBundle.load('assets/fonts/Nunito.ttf'));
+      final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/Nunito-Regular.ttf'));
+      final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/Nunito-Bold.ttf'));
       final visit = Appointment(id: 'a', kind: AppointmentKind.doctor, title: 'Visit', start: day(2), updatedAt: day(2), visitNotes: List.filled(3000, 'note').join(' '));
-      final pdf = await passportPdf(passport(logged, visits: [visit], name: 'मिया 👶'), font);
+      final pdf = await passportPdf(passport(logged, visits: [visit], name: 'मिया 👶'), regular: regular, bold: bold);
       expect(latin1.decode(pdf.sublist(0, 5)), '%PDF-');
     });
   });
@@ -110,19 +123,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(copied, contains('12 Oct 2026: BCG'));
 
+    var tried = false;
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
-      home: PassportScreen(store: store, sharePdf: (pdf, name) async => throw Exception('no share sheet')),
+      home: PassportScreen(store: store, sharePdf: (pdf, name) async {
+        tried = true;
+        throw Exception('no share sheet');
+      }),
     ));
     copied = null;
     await tester.runAsync(() async {
       await tester.tap(find.text('Share'));
-      for (var i = 0; i < 100 && copied == null; i++) {
+      // The message follows the copy, so wait for it rather than for the text.
+      for (var i = 0; i < 100 && find.byType(SnackBar).evaluate().isEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        await tester.pump();
       }
     });
     await tester.pumpAndSettle();
+    // The PDF was made and reached the share step before falling back.
+    expect(tried, isTrue);
     expect(copied, contains('12 Oct 2026: BCG'));
     expect(find.text('The PDF could not be shared. The text was copied instead.'), findsOneWidget);
 
@@ -134,8 +155,10 @@ void main() {
     ));
     await tester.runAsync(() async {
       await tester.tap(find.text('Share'));
+      // The fonts began loading under the test's clock, so it has to tick too.
       for (var i = 0; i < 100 && shared == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        await tester.pump();
       }
     });
     await tester.pumpAndSettle();

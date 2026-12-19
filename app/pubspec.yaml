@@ -43,6 +43,10 @@ flutter:
   assets:
     - assets/fonts/GUST-FONT-LICENSE.txt
     - assets/fonts/OFL.txt
+    # Fixed weights of Nunito for the PDF, which cannot use a variable font:
+    # fonttools varLib.instancer Nunito.ttf wght=400 (and 700).
+    - assets/fonts/Nunito-Regular.ttf
+    - assets/fonts/Nunito-Bold.ttf
   fonts:
     - family: Nunito
       fonts:

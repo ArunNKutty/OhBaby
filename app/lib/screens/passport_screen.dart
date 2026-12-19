@@ -30,12 +30,14 @@ class _PassportScreenState extends State<PassportScreen> {
   bool _sharing = false;
 
   // Loaded ahead of the tap: browsers only open the share sheet soon after one.
-  late final Future<ByteData> _font = rootBundle.load('assets/fonts/Nunito.ttf');
+  late final Future<ByteData> _regular = rootBundle.load('assets/fonts/Nunito-Regular.ttf');
+  late final Future<ByteData> _bold = rootBundle.load('assets/fonts/Nunito-Bold.ttf');
 
   @override
   void initState() {
     super.initState();
-    _font.ignore();
+    _regular.ignore();
+    _bold.ignore();
   }
 
   Passport _passport() {
@@ -56,7 +58,7 @@ class _PassportScreenState extends State<PassportScreen> {
     final origin = box.localToGlobal(Offset.zero) & box.size;
     final passport = _passport();
     try {
-      final pdf = await passportPdf(passport, pw.Font.ttf(await _font));
+      final pdf = await passportPdf(passport, regular: pw.Font.ttf(await _regular), bold: pw.Font.ttf(await _bold));
       final name = 'health-passport-${DateFormat('yyyy-MM-dd').format(passport.now)}.pdf';
       if (widget.sharePdf != null) {
         await widget.sharePdf!(pdf, name);

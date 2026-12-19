@@ -10,6 +10,20 @@ DateTime startOfWeek(DateTime d) {
 
 bool isSameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
+/// "3 days old", "5 weeks old", "1 month old", "2 years old".
+String ageLabel(DateTime birth, DateTime now) {
+  final days = DateTime(now.year, now.month, now.day).difference(DateTime(birth.year, birth.month, birth.day)).inDays;
+  if (days < 0) return '';
+  if (days == 0) return 'Born today';
+  String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} old';
+  if (days < 14) return n(days, 'day');
+  var months = (now.year - birth.year) * 12 + now.month - birth.month;
+  if (now.day < birth.day) months--;
+  if (months < 2) return n(days ~/ 7, 'week');
+  if (months < 24) return n(months, 'month');
+  return n(months ~/ 12, 'year');
+}
+
 enum Period {
   week('week'),
   month('month');

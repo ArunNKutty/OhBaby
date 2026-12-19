@@ -101,6 +101,11 @@ void main() {
     expect(rows['Formula'], '<1 ml a day');
   });
 
+  test('a vaccine keeps the unit typed with it', () {
+    final p = passport([entry(EntryType.other, day(6), title: 'Vaccine', value: 'Hepatitis B', unit: 'dose 2')]);
+    expect(vaccineName(p.vaccines.single), 'Hepatitis B dose 2');
+  });
+
   test('a longer window stops at the first day logged', () {
     expect(passport(logged, window: 30).days, 8);
     expect(passport([entry(EntryType.diaper, day(13), diaper: DiaperKind.wet)]).days, 0);

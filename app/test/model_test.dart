@@ -5,7 +5,6 @@ import 'package:baby_feed_tracker/data/memory_repository.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/live_timer.dart';
 import 'package:baby_feed_tracker/models/trends.dart';
-import 'package:baby_feed_tracker/screens/profile_screen.dart';
 import 'package:baby_feed_tracker/sync/entry_codec.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';

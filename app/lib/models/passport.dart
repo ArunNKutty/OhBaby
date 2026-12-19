@@ -1,6 +1,5 @@
 import 'package:intl/intl.dart';
 
-import '../screens/profile_screen.dart' show ageLabel;
 import 'appointment.dart';
 import 'entry.dart';
 import 'trends.dart';
@@ -240,7 +239,10 @@ class Passport {
       ].join('\n');
 }
 
-String vaccineName(Entry e) => e.value.trim().isEmpty ? 'Vaccine' : e.value.trim();
+String vaccineName(Entry e) {
+  final given = '${e.value} ${e.unit}'.trim();
+  return given.isEmpty ? 'Vaccine' : given;
+}
 
 /// The latest reading with its unit, "4.9 kg".
 String latestReading(Measurement m) {

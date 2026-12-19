@@ -5,26 +5,13 @@ import 'package:intl/intl.dart';
 import '../auth/firebase_sign_in.dart';
 import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
+import '../models/trends.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card.dart';
 import 'login_screen.dart';
 import 'passport_screen.dart';
-
-/// "3 days old", "5 weeks old", "1 month old", "2 years old".
-String ageLabel(DateTime birth, DateTime now) {
-  final days = DateTime(now.year, now.month, now.day).difference(DateTime(birth.year, birth.month, birth.day)).inDays;
-  if (days < 0) return '';
-  if (days == 0) return 'Born today';
-  String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} old';
-  if (days < 14) return n(days, 'day');
-  var months = (now.year - birth.year) * 12 + now.month - birth.month;
-  if (now.day < birth.day) months--;
-  if (months < 2) return n(days ~/ 7, 'week');
-  if (months < 24) return n(months, 'month');
-  return n(months ~/ 12, 'year');
-}
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.store, this.pickPhoto, this.active = true});

@@ -10,6 +10,21 @@ DateTime startOfWeek(DateTime d) {
 
 bool isSameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
+/// "3 days old", "5 weeks old", "1 month old", "2 years old".
+String ageLabel(DateTime birth, DateTime now) {
+  // Counted in UTC, where every day has 24 hours.
+  final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(birth.year, birth.month, birth.day)).inDays;
+  if (days < 0) return '';
+  if (days == 0) return 'Born today';
+  String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} old';
+  if (days < 14) return n(days, 'day');
+  var months = (now.year - birth.year) * 12 + now.month - birth.month;
+  if (now.day < birth.day) months--;
+  if (months < 2) return n(days ~/ 7, 'week');
+  if (months < 24) return n(months, 'month');
+  return n(months ~/ 12, 'year');
+}
+
 enum Period {
   week('week'),
   month('month');
@@ -243,6 +258,12 @@ class Measurement {
 
 const measurementOrder = ['Weight', 'Height', 'Head size', 'Temperature'];
 
+/// Where a reading sorts: the usual growth readings come first, in this order.
+int measurementRank(String title) {
+  final i = measurementOrder.indexOf(title);
+  return i < 0 ? measurementOrder.length : i;
+}
+
 /// Numbers logged under Other, grouped by title. The usual growth readings come first.
 List<Measurement> measurements(Iterable<Entry> all) {
   final byTitle = <String, List<Entry>>{};
@@ -258,12 +279,11 @@ List<Measurement> measurements(Iterable<Entry> all) {
         readings: [for (final e in list) Reading(e.start, e.numericValue!)],
       ),
   ];
-  int rank(String t) {
-    final i = measurementOrder.indexOf(t);
-    return i < 0 ? measurementOrder.length : i;
-  }
-
-  return out..sort((a, b) => rank(a.title) != rank(b.title) ? rank(a.title).compareTo(rank(b.title)) : a.title.compareTo(b.title));
+  return out
+    ..sort((a, b) {
+      final byRank = measurementRank(a.title).compareTo(measurementRank(b.title));
+      return byRank != 0 ? byRank : a.title.compareTo(b.title);
+    });
 }
 
 class DayRow {

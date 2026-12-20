@@ -5,25 +5,13 @@ import 'package:intl/intl.dart';
 import '../auth/firebase_sign_in.dart';
 import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
+import '../models/trends.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card.dart';
 import 'login_screen.dart';
-
-/// "3 days old", "5 weeks old", "1 month old", "2 years old".
-String ageLabel(DateTime birth, DateTime now) {
-  final days = DateTime(now.year, now.month, now.day).difference(DateTime(birth.year, birth.month, birth.day)).inDays;
-  if (days < 0) return '';
-  if (days == 0) return 'Born today';
-  String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} old';
-  if (days < 14) return n(days, 'day');
-  var months = (now.year - birth.year) * 12 + now.month - birth.month;
-  if (now.day < birth.day) months--;
-  if (months < 2) return n(days ~/ 7, 'week');
-  if (months < 24) return n(months, 'month');
-  return n(months ~/ 12, 'year');
-}
+import 'passport_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.store, this.pickPhoto, this.active = true});
@@ -231,6 +219,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             if (_error != null)
               Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Text(_error!, style: TextStyle(color: c.ink, fontWeight: FontWeight.w700))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: AppCard(
+                padding: EdgeInsets.zero,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    leading: CircleAvatar(radius: 22, backgroundColor: c.primary, child: Icon(Icons.health_and_safety_outlined, color: c.onPrimary)),
+                    title: Text('Health passport', style: textTheme.titleMedium),
+                    subtitle: Text(
+                      'Latest measurements, vaccines, medicines and daily averages to share with your doctor',
+                      style: TextStyle(fontSize: 13, color: c.muted),
+                    ),
+                    trailing: Icon(Icons.chevron_right, color: c.ink),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PassportScreen(store: store))),
+                  ),
+                ),
+              ),
+            ),
             const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Appearance')),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),

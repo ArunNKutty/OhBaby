@@ -16,6 +16,8 @@ dependencies:
   http: ^1.6.0
   image_picker: ^1.2.0
   intl: ^0.20.2
+  pdf: ^3.14.0
+  share_plus: ^13.3.1
   url_launcher: ^6.3.3
   uuid: ^4.6.0
   web: ^1.1.1
@@ -41,6 +43,10 @@ flutter:
   assets:
     - assets/fonts/GUST-FONT-LICENSE.txt
     - assets/fonts/OFL.txt
+    # Fixed weights of Nunito for the PDF, which cannot use a variable font:
+    # fonttools varLib.instancer Nunito.ttf wght=400 (and 700).
+    - assets/fonts/Nunito-Regular.ttf
+    - assets/fonts/Nunito-Bold.ttf
   fonts:
     - family: Nunito
       fonts:

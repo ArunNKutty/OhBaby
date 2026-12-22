@@ -223,13 +223,25 @@ class FeedingStore extends ChangeNotifier {
   String get anonId => _meta['anon_id'] ?? '';
 
   /// Saves [entry]. [base] is the version the edit started from, when that was
-  /// a while ago: only the fields the user changed from it are sent, so a
-  /// change another phone made meanwhile is not sent back over.
+  /// a while ago: only the fields the user changed from it are sent and stored,
+  /// so a change another phone made meanwhile is kept here and on the server.
   Future<void> upsert(Entry entry, {Entry? base}) async {
     final at = now();
-    final stamped = entry.copyWith(updatedAt: at.toUtc(), utcOffsetMin: at.timeZoneOffset.inMinutes);
+    var stamped = entry.copyWith(updatedAt: at.toUtc(), utcOffsetMin: at.timeZoneOffset.inMinutes);
     final i = _entries.indexWhere((e) => e.id == stamped.id);
-    final op = i < 0 ? 'upsert' : _editOp('upsert', _outbox[stamped.id], changedEntryFields(base ?? _entries[i], stamped));
+    final changed = i < 0 ? null : changedEntryFields(base ?? _entries[i], stamped);
+    final op = i < 0 ? 'upsert' : _editOp('upsert', _outbox[stamped.id], changed);
+    if (i >= 0 && op == null) return; // Nothing changed.
+    if (i >= 0 && base != null && changed != null) {
+      final mine = entryToApi(stamped);
+      stamped = entryFromApi({
+            ...entryToApi(_entries[i]),
+            for (final field in changed) field: mine[field],
+            'id': stamped.id,
+            'updated_at': mine['updated_at'],
+          }) ??
+          stamped;
+    }
     if (i >= 0) {
       _entries[i] = stamped;
     } else {
@@ -258,9 +270,17 @@ class FeedingStore extends ChangeNotifier {
   /// [base] is the version the edit started from, as for [upsert].
   Future<void> saveAppointment(Appointment appointment, {Appointment? base}) async {
     final before = _appointment(appointment.id);
-    final op = before == null
-        ? saveAppointmentOp
-        : _editOp(saveAppointmentOp, _outbox[appointment.id], appointment.changedFields(base ?? before));
+    final changed = before == null ? null : appointment.changedFields(base ?? before);
+    final op = changed == null ? saveAppointmentOp : _editOp(saveAppointmentOp, _outbox[appointment.id], changed);
+    if (before != null && op == null) return; // Nothing changed.
+    if (before != null && base != null) {
+      final mine = appointment.toJson();
+      appointment = Appointment.fromJson({
+        ...before.toJson(),
+        for (final field in changed!) field: mine[field],
+        'updated_at': mine['updated_at'],
+      });
+    }
     await _storeAppointment(appointment.id, appointment, op: op);
     notifyListeners();
     unawaited(_afterChange());

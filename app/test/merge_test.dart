@@ -17,6 +17,25 @@ import 'helpers.dart';
 /// lists its fields changes only those, and a delete stays.
 class MergingServer {
   final rows = <String, Map<String, dynamic>>{};
+
+  /// The change number of each row, as the real server keeps it.
+  final changeOf = <String, int>{};
+  int changes = 0;
+
+  /// Another phone changes [key] of [id].
+  void change(String id, String key, Object? value) {
+    rows[id]![key] = value;
+    changeOf[id] = ++changes;
+  }
+
+  /// The rows with [kindKey] changed after the request's sync token.
+  List<Map<String, dynamic>> since(http.Request req, String kindKey) {
+    final after = int.parse(req.url.queryParameters['since'] ?? '0');
+    return [
+      for (final MapEntry(:key, :value) in rows.entries)
+        if (value.containsKey(kindKey) && changeOf[key]! > after) value,
+    ];
+  }
   final puts = <Map<String, dynamic>>[];
 
   /// Runs while an upload is on its way.
@@ -31,10 +50,10 @@ class MergingServer {
             return ok({'babies': [{'id': store.babyId, 'name': 'My baby', 'role': 'owner'}]});
           }
           if (path.endsWith('/entries')) {
-            return ok({'entries': [for (final r in rows.values) if (r.containsKey('type')) r], 'sync_token': 1});
+            return ok({'entries': since(req, 'type'), 'sync_token': changes});
           }
           if (path.endsWith('/appointments')) {
-            return ok({'appointments': [for (final r in rows.values) if (r.containsKey('kind')) r], 'sync_token': 1});
+            return ok({'appointments': since(req, 'kind'), 'sync_token': changes});
           }
           if (path.endsWith('/photo')) return ok({'photo': null, 'version': 0});
           final id = path.split('/').last;
@@ -53,6 +72,7 @@ class MergingServer {
                 have[key] = body[key];
               }
             }
+            changeOf[id] = ++changes;
             return ok(rows[id]!);
           }
           return http.Response('{}', 404);
@@ -85,7 +105,7 @@ void main() {
   test('an edit sends only the fields it changed, and keeps the other phone\'s', () async {
     final (store, server, feed) = await synced();
     // Another phone changed the amount; this one, which never saw that, adds a note.
-    server.rows[feed.id]!['amount_ml'] = 120;
+    server.change(feed.id, 'amount_ml', 120);
     await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Spat up'));
     expect(store.outbox, {feed.id: 'upsert:notes'});
     await SyncService(store).syncNow();
@@ -131,7 +151,7 @@ void main() {
     await SyncService(store).syncNow();
     expect(store.outbox, {feed.id: 'upsert:notes'});
     // Another phone changes the amount before this one sends its note.
-    server.rows[feed.id]!['amount_ml'] = 200;
+    server.change(feed.id, 'amount_ml', 200);
     server.puts.clear();
     await SyncService(store).syncNow();
     expect(server.puts.single['fields'], ['notes']);
@@ -172,16 +192,28 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
+  test('a sheet saved without a change keeps what the sync brought', () async {
+    final (store, server, feed) = await synced();
+    final opened = store.entries.single;
+    server.change(feed.id, 'amount_ml', 120);
+    await SyncService(store).syncNow();
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90), base: opened);
+    expect(store.outbox, isEmpty);
+    expect(store.entries.single.amountMl, 120);
+  });
+
   test('a sheet opened before a sync sends only what the user changed, not the old values', () async {
     final (store, server, feed) = await synced();
     final opened = store.entries.single;
     // While the sheet is open, the sync brings another phone's 120 ml.
-    server.rows[feed.id]!['amount_ml'] = 120;
+    server.change(feed.id, 'amount_ml', 120);
     await SyncService(store).syncNow();
     expect(store.entries.single.amountMl, 120);
-    // The sheet saves its 90 ml, unchanged, with a note.
+    // The sheet saves its 90 ml, unchanged, with a note: offline, this phone
+    // already shows the 120 ml with the note.
     await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Hiccups'), base: opened);
     expect(store.outbox, {feed.id: 'upsert:notes'});
+    expect(store.entries.single.amountMl, 120);
     await SyncService(store).syncNow();
     expect(store.entries.single.amountMl, 120);
     expect(store.entries.single.notes, 'Hiccups');
@@ -194,12 +226,17 @@ void main() {
     final opened = Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, updatedAt: testNow);
     await store.saveAppointment(opened);
     await SyncService(store).syncNow();
-    server.rows['a']!['place'] = 'Clinic';
+    server.change('a', 'place', 'Clinic');
     await SyncService(store).syncNow();
     await store.saveAppointment(
         Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, notes: 'Bring the book', updatedAt: testNow),
         base: opened);
     expect(store.outbox, {'a': '$saveAppointmentOp:notes'});
+    expect(store.appointments.single.place, 'Clinic');
+    await store.saveAppointment(
+        Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, notes: 'Bring the book', updatedAt: testNow),
+        base: opened);
+    expect(store.appointments.single.place, 'Clinic', reason: 'saving the same sheet again keeps it too');
     await SyncService(store).syncNow();
     expect(store.appointments.single.place, 'Clinic');
     expect(store.appointments.single.notes, 'Bring the book');
@@ -207,7 +244,7 @@ void main() {
 
   test('an edit of an entry deleted on another phone goes away here too', () async {
     final (store, server, feed) = await synced();
-    server.rows[feed.id]!['deleted_at'] = '2026-10-13T20:00:00Z';
+    server.change(feed.id, 'deleted_at', '2026-10-13T20:00:00Z');
     await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Late'));
     await SyncService(store).syncNow();
     expect(store.entries, isEmpty);
@@ -233,7 +270,7 @@ void main() {
     expect(store.outbox, {'a': saveAppointmentOp});
     await SyncService(store).syncNow();
     server.puts.clear();
-    server.rows['a']!['place'] = 'Clinic';
+    server.change('a', 'place', 'Clinic');
     await store.saveAppointment(Appointment(
         id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, visitNotes: 'All fine', updatedAt: testNow));
     expect(store.outbox, {'a': '$saveAppointmentOp:visit_notes'});

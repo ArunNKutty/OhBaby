@@ -262,8 +262,11 @@ class SyncService {
           ...entryToApi(sent),
           if (opFields(op) case final fields?) 'fields': fields,
         });
-        // Changed again while it was on its way: the new version still waits.
-        if (!identical(stored(), sent)) continue;
+        // Changed again while it was on its way: only what changed since waits.
+        if (stored() case final edited when !identical(edited, sent)) {
+          if (edited != null) await store.sendOnlyChangedSince(id, 'upsert', changedEntryFields(sent, edited));
+          continue;
+        }
         await store.ackOutbox(id);
         // What the server keeps: this edit merged with other phones', or the
         // delete that reached it first.
@@ -332,8 +335,11 @@ class SyncService {
           ...sent.toJson(),
           if (opFields(op) case final fields?) 'fields': fields,
         });
-        // Changed again while it was on its way: the new version still waits.
-        if (!identical(stored(), sent)) continue;
+        // Changed again while it was on its way: only what changed since waits.
+        if (stored() case final edited when !identical(edited, sent)) {
+          if (edited != null) await store.sendOnlyChangedSince(id, saveAppointmentOp, edited.changedFields(sent));
+          continue;
+        }
         // The server answers with what it keeps: this edit merged with other phones'.
         await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>], sent: id);
       }

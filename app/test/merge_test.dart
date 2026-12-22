@@ -111,6 +111,33 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
+  test('an edit made during the upload does not send the earlier fields again', () async {
+    final (store, server, feed) = await synced();
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100));
+    server.duringPut = () =>
+        store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100, notes: 'Burped'));
+    await SyncService(store).syncNow();
+    expect(store.outbox, {feed.id: 'upsert:notes'});
+    // Another phone changes the amount before this one sends its note.
+    server.rows[feed.id]!['amount_ml'] = 200;
+    server.puts.clear();
+    await SyncService(store).syncNow();
+    expect(server.puts.single['fields'], ['notes']);
+    expect(store.entries.single.amountMl, 200);
+    expect(store.entries.single.notes, 'Burped');
+  });
+
+  test('an edit undone during the upload leaves nothing to send', () async {
+    final (store, server, feed) = await synced();
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100));
+    server.duringPut = () async {
+      await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 120));
+      await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100));
+    };
+    await SyncService(store).syncNow();
+    expect(store.outbox, isEmpty);
+  });
+
   test('an edit of an entry deleted on another phone goes away here too', () async {
     final (store, server, feed) = await synced();
     server.rows[feed.id]!['deleted_at'] = '2026-10-13T20:00:00Z';

@@ -354,7 +354,7 @@ void main() {
       ];
       await SyncService(store).syncNow();
       expect(store.appointments.single.title, 'Second');
-      expect(store.outbox, {'a': saveAppointmentOp});
+      expect(store.outbox, {'a': '$saveAppointmentOp:title'});
 
       server.rows = [];
       await SyncService(store).syncNow();

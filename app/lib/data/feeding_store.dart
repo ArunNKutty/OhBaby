@@ -523,6 +523,17 @@ class FeedingStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The [save] of [id] reached the server while it was edited again. Only
+  /// [changed], what differs from the version sent (null: everything), waits
+  /// now: sending the rest again would overwrite what another phone changed
+  /// since in those fields.
+  Future<void> sendOnlyChangedSince(String id, String save, Set<String>? changed) async {
+    final op = _outbox[id];
+    if (op == null || (op != save && !op.startsWith('$save:'))) return; // Deleted meanwhile.
+    if (changed != null && changed.isEmpty) return ackOutbox(id);
+    await _queue(id, changed == null ? save : '$save:${changed.join(',')}');
+  }
+
   Future<void> ackOutbox(String id) async {
     _outbox.remove(id);
     await _repo.removeOutbox(id);

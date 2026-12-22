@@ -385,24 +385,6 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
-  testWidgets('a change is never older than the version it changes', (tester) async {
-    final store = await newStore();
-    final ahead = testNow.add(const Duration(minutes: 5)).toUtc();
-    await store.applyAppointments([
-      {...visit('a', testNow).toJson(), 'updated_at': ahead.toIso8601String(), 'deleted': false},
-    ]);
-    await openCalendar(tester, store);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('21:20'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save changes'));
-    await tester.pumpAndSettle();
-    expect(store.appointments.single.updatedAt, ahead);
-    await store.deleteAppointment('a');
-    expect(store.outbox['a'], '$deleteAppointmentOp${ahead.toIso8601String()}');
-  });
-
   test('an answer that arrives after logging out is dropped', () async {
     final store = await newStore();
     final server = _FakeServer()

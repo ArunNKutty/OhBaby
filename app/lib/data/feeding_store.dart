@@ -259,17 +259,9 @@ class FeedingStore extends ChangeNotifier {
   }
 
   Future<void> deleteAppointment(String id) async {
-    await _storeAppointment(id, null, op: '$deleteAppointmentOp${changeTime(id).toUtc().toIso8601String()}');
+    await _storeAppointment(id, null, op: '$deleteAppointmentOp${now().toUtc().toIso8601String()}');
     notifyListeners();
     unawaited(_afterChange());
-  }
-
-  /// The time to give a change made now. Never older than the stored version,
-  /// even when the phone that wrote it runs ahead, or the server would ignore
-  /// the change.
-  DateTime changeTime(String id) {
-    final stored = _appointment(id)?.updatedAt;
-    return stored != null && stored.isAfter(now()) ? stored : now();
   }
 
   /// Hides the Today banner for this appointment, on this device only.

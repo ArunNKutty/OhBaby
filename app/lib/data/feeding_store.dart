@@ -232,8 +232,12 @@ class FeedingStore extends ChangeNotifier {
     } else {
       _entries.add(stamped);
     }
+    // With the entry, before the wait: a sync that answers meanwhile narrows
+    // this op, and the narrowed op is the one stored below.
+    if (op != null) _outbox[stamped.id] = op;
     await _repo.upsertEntry(stamped);
-    if (op != null) await _queue(stamped.id, op);
+    final queued = _outbox[stamped.id];
+    if (op != null && queued != null) await _repo.setOutbox(stamped.id, queued);
     notifyListeners();
     await _afterChange();
   }

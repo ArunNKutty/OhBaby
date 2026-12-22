@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
+import 'package:baby_feed_tracker/data/memory_repository.dart';
 import 'package:baby_feed_tracker/models/appointment.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
@@ -57,6 +58,17 @@ class MergingServer {
           return http.Response('{}', 404);
         }),
       );
+}
+
+/// A phone whose storage takes a moment to save an entry.
+class _SlowRepository extends MemoryFeedingRepository {
+  bool slow = false;
+
+  @override
+  Future<void> upsertEntry(Entry entry) async {
+    if (slow) await Future<void>.delayed(const Duration(milliseconds: 20));
+    return super.upsertEntry(entry);
+  }
 }
 
 void main() {
@@ -125,6 +137,28 @@ void main() {
     expect(server.puts.single['fields'], ['notes']);
     expect(store.entries.single.amountMl, 200);
     expect(store.entries.single.notes, 'Burped');
+  });
+
+  test('an upload answered while the next edit is being stored still narrows it', () async {
+    final repo = _SlowRepository();
+    final store = FeedingStore(repository: repo)..now = () => testNow;
+    await store.load();
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    final server = MergingServer();
+    store.api = server.client(store);
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 90));
+    await SyncService(store).syncNow();
+    final feed = store.entries.single;
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100));
+    repo.slow = true;
+    late Future<void> edit;
+    server.duringPut = () async {
+      edit = store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100, notes: 'Burped'));
+    };
+    await SyncService(store).syncNow();
+    await edit;
+    expect(store.outbox, {feed.id: 'upsert:notes'});
+    expect((await repo.load()).outbox, {feed.id: 'upsert:notes'});
   });
 
   test('an edit undone during the upload leaves nothing to send', () async {

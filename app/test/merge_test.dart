@@ -1,0 +1,151 @@
+import 'dart:convert';
+
+import 'package:baby_feed_tracker/data/feeding_store.dart';
+import 'package:baby_feed_tracker/models/appointment.dart';
+import 'package:baby_feed_tracker/models/entry.dart';
+import 'package:baby_feed_tracker/sync/api_client.dart';
+import 'package:baby_feed_tracker/sync/entry_codec.dart';
+import 'package:baby_feed_tracker/sync/sync_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'helpers.dart';
+
+/// Keeps entries and appointments the way the real server does: an edit that
+/// lists its fields changes only those, and a delete stays.
+class MergingServer {
+  final rows = <String, Map<String, dynamic>>{};
+  final puts = <Map<String, dynamic>>[];
+
+  /// Runs while an upload is on its way.
+  Future<void> Function()? duringPut;
+
+  ApiClient client(FeedingStore store) => ApiClient(
+        base: 'http://api.test',
+        httpClient: MockClient((req) async {
+          http.Response ok(Object data) => http.Response(jsonEncode(data), 200);
+          final path = req.url.path;
+          if (path == '/v1/babies') {
+            return ok({'babies': [{'id': store.babyId, 'name': 'My baby', 'role': 'owner'}]});
+          }
+          if (path.endsWith('/entries')) {
+            return ok({'entries': [for (final r in rows.values) if (r.containsKey('type')) r], 'sync_token': 1});
+          }
+          if (path.endsWith('/appointments')) {
+            return ok({'appointments': [for (final r in rows.values) if (r.containsKey('kind')) r], 'sync_token': 1});
+          }
+          if (path.endsWith('/photo')) return ok({'photo': null, 'version': 0});
+          final id = path.split('/').last;
+          if (req.method == 'PUT') {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            puts.add(body);
+            final during = duringPut;
+            duringPut = null;
+            await during?.call();
+            final have = rows[id];
+            final fields = (body['fields'] as List?)?.cast<String>();
+            if (have == null) {
+              rows[id] = {...body, 'id': id, 'deleted': false}..remove('fields');
+            } else if (have['deleted_at'] == null && have['deleted'] != true) {
+              for (final key in fields ?? body.keys.where((k) => k != 'fields')) {
+                have[key] = body[key];
+              }
+            }
+            return ok(rows[id]!);
+          }
+          return http.Response('{}', 404);
+        }),
+      );
+}
+
+void main() {
+  Future<(FeedingStore, MergingServer, Entry)> synced() async {
+    final store = await newStore();
+    final server = MergingServer();
+    store.api = server.client(store);
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 90));
+    await SyncService(store).syncNow();
+    server.puts.clear();
+    return (store, server, store.entries.single);
+  }
+
+  test('an edit sends only the fields it changed, and keeps the other phone\'s', () async {
+    final (store, server, feed) = await synced();
+    // Another phone changed the amount; this one, which never saw that, adds a note.
+    server.rows[feed.id]!['amount_ml'] = 120;
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Spat up'));
+    expect(store.outbox, {feed.id: 'upsert:notes'});
+    await SyncService(store).syncNow();
+    expect(server.puts.single['fields'], ['notes']);
+    expect(store.entries.single.amountMl, 120);
+    expect(store.entries.single.notes, 'Spat up');
+    expect(store.outbox, isEmpty);
+  });
+
+  test('values that belong together are sent together, and a new type sends everything', () async {
+    final (store, _, feed) = await synced();
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100));
+    expect(store.outbox, {feed.id: 'upsert:amount_ml,left_ml,right_ml'});
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 100, notes: 'x'));
+    expect(opFields(store.outbox[feed.id]!), unorderedEquals(['amount_ml', 'left_ml', 'right_ml', 'notes']));
+    await store.upsert(Entry(id: feed.id, type: EntryType.diaper, start: feed.start, end: feed.end, diaper: DiaperKind.wet));
+    expect(store.outbox, {feed.id: 'upsert'});
+  });
+
+  test('saving without a change sends nothing', () async {
+    final (store, _, feed) = await synced();
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90));
+    expect(store.outbox, isEmpty);
+  });
+
+  test('an edit made during the upload is kept and sent next', () async {
+    final (store, server, feed) = await synced();
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'First'));
+    server.duringPut = () => store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Second'));
+    await SyncService(store).syncNow();
+    expect(store.entries.single.notes, 'Second');
+    expect(store.outbox, {feed.id: 'upsert:notes'});
+    await SyncService(store).syncNow();
+    expect(server.rows[feed.id]!['notes'], 'Second');
+    expect(store.outbox, isEmpty);
+  });
+
+  test('an edit of an entry deleted on another phone goes away here too', () async {
+    final (store, server, feed) = await synced();
+    server.rows[feed.id]!['deleted_at'] = '2026-10-13T20:00:00Z';
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Late'));
+    await SyncService(store).syncNow();
+    expect(store.entries, isEmpty);
+    expect(store.outbox, isEmpty);
+  });
+
+  test("the server's version wins, even when this phone's clock is ahead", () async {
+    final (store, _, feed) = await synced();
+    final ahead = Entry(
+        id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, updatedAt: DateTime.utc(2030));
+    await store.applyRemote([ahead], deletedIds: const {});
+    final fromServer = entryFromApi({...entryToApi(feed), 'id': feed.id, 'amount_ml': 150, 'updated_at': '2026-10-13T20:00:00Z'})!;
+    await store.applyRemote([fromServer], deletedIds: const {});
+    expect(store.entries.single.amountMl, 150);
+  });
+
+  test('an appointment edit sends only the fields it changed', () async {
+    final store = await newStore();
+    final server = MergingServer();
+    store.api = server.client(store);
+    final visit = Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, updatedAt: testNow);
+    await store.saveAppointment(visit);
+    expect(store.outbox, {'a': saveAppointmentOp});
+    await SyncService(store).syncNow();
+    server.puts.clear();
+    server.rows['a']!['place'] = 'Clinic';
+    await store.saveAppointment(Appointment(
+        id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, visitNotes: 'All fine', updatedAt: testNow));
+    expect(store.outbox, {'a': '$saveAppointmentOp:visit_notes'});
+    await SyncService(store).syncNow();
+    expect(server.puts.single['fields'], ['visit_notes']);
+    expect(store.appointments.single.place, 'Clinic');
+    expect(store.appointments.single.visitNotes, 'All fine');
+  });
+}

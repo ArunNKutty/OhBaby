@@ -196,7 +196,16 @@ func (s *Server) putEntry(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	saved, err := s.store.UpsertEntry(r.Context(), userID, e)
+	fields, err := fieldList(body.Fields)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	saved, err := s.store.UpsertEntry(r.Context(), userID, e, fields)
+	if errors.Is(err, store.ErrInvalidField) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_fields"})
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
@@ -352,6 +361,21 @@ type entryIn struct {
 	Unit      string  `json:"unit"`
 	Notes     string  `json:"notes"`
 	UpdatedAt string  `json:"updated_at"`
+
+	// Fields, when sent, are the only ones this edit changed. The others keep
+	// what the server has, which another phone may have changed meanwhile.
+	Fields *[]string `json:"fields"`
+}
+
+// fieldList is nil for a whole record, and the changed fields otherwise.
+func fieldList(fields *[]string) ([]string, error) {
+	if fields == nil {
+		return nil, nil
+	}
+	if len(*fields) == 0 {
+		return nil, errors.New("invalid_fields")
+	}
+	return *fields, nil
 }
 
 // toEntry checks the fields the type uses and clears the ones it does not.

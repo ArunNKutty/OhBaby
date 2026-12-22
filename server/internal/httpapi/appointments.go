@@ -55,7 +55,17 @@ func (s *Server) putAppointment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	saved, err := s.store.UpsertAppointment(r.Context(), userID, a)
+	fields, err := fieldList(body.Fields)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	for i, f := range fields {
+		if f == "with" {
+			fields[i] = "with_whom"
+		}
+	}
+	saved, err := s.store.UpsertAppointment(r.Context(), userID, a, fields)
 	if err != nil {
 		writeStoreError(w, err, "save_failed")
 		return
@@ -63,8 +73,8 @@ func (s *Server) putAppointment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, appointmentJSON(saved))
 }
 
-// deleteAppointment takes ?at=, the time the user deleted it, so a delete made
-// without signal does not win over a later change.
+// deleteAppointment takes ?at=, the time the user deleted it. The delete wins
+// over earlier changes the server has, as the last change to arrive does.
 func (s *Server) deleteAppointment(w http.ResponseWriter, r *http.Request) {
 	userID, _ := s.userID(r)
 	babyID, id := r.PathValue("id"), r.PathValue("appointmentId")
@@ -91,6 +101,8 @@ func writeStoreError(w http.ResponseWriter, err error, fallback string) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	case errors.Is(err, store.ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "conflict"})
+	case errors.Is(err, store.ErrInvalidField):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_fields"})
 	case errors.Is(err, store.ErrForbidden):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
 	default:
@@ -107,6 +119,9 @@ type appointmentIn struct {
 	Notes      string `json:"notes"`
 	VisitNotes string `json:"visit_notes"`
 	UpdatedAt  string `json:"updated_at"`
+
+	// Fields, when sent, are the only ones this edit changed.
+	Fields *[]string `json:"fields"`
 }
 
 // toAppointment checks the same limits as the app's form, counted in Unicode code points.

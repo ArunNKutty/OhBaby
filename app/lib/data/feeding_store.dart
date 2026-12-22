@@ -9,6 +9,7 @@ import '../models/appointment.dart';
 import '../models/entry.dart';
 import '../models/live_timer.dart';
 import '../sync/api_client.dart';
+import '../sync/entry_codec.dart';
 import 'feeding_repository.dart';
 import 'memory_repository.dart';
 
@@ -16,6 +17,27 @@ import 'memory_repository.dart';
 /// A delete is followed by its time: "appointment_delete:2026-12-13T10:00:00Z".
 const saveAppointmentOp = 'appointment_save';
 const deleteAppointmentOp = 'appointment_delete:';
+
+/// An edit of a record the server has lists the fields it changed, as in
+/// "upsert:notes" or "appointment_save:title,place", so the server keeps what
+/// another phone changed in the others. Without a list the whole record goes.
+bool isEntryUpsert(String op) => op == 'upsert' || op.startsWith('upsert:');
+bool isAppointmentSave(String op) => op == saveAppointmentOp || op.startsWith('$saveAppointmentOp:');
+
+/// The fields a save sends, or null for the whole record.
+List<String>? opFields(String op) {
+  final i = op.indexOf(':');
+  return i < 0 ? null : op.substring(i + 1).split(',');
+}
+
+/// The op for an edit of [changed] (null: everything) while [pending] waits to
+/// be sent. Null when there is nothing to send.
+String? _editOp(String save, String? pending, Set<String>? changed) {
+  if (changed == null || pending == save) return save;
+  final fields = {...?(pending == null ? null : opFields(pending)), ...changed};
+  if (fields.isEmpty) return pending;
+  return '$save:${fields.join(',')}';
+}
 
 /// In-memory view of the log. Every change goes through the repository.
 class FeedingStore extends ChangeNotifier {
@@ -204,13 +226,14 @@ class FeedingStore extends ChangeNotifier {
     final at = now();
     final stamped = entry.copyWith(updatedAt: at.toUtc(), utcOffsetMin: at.timeZoneOffset.inMinutes);
     final i = _entries.indexWhere((e) => e.id == stamped.id);
+    final op = i < 0 ? 'upsert' : _editOp('upsert', _outbox[stamped.id], changedEntryFields(_entries[i], stamped));
     if (i >= 0) {
       _entries[i] = stamped;
     } else {
       _entries.add(stamped);
     }
     await _repo.upsertEntry(stamped);
-    await _queue(stamped.id, 'upsert');
+    if (op != null) await _queue(stamped.id, op);
     notifyListeners();
     await _afterChange();
   }
@@ -226,7 +249,11 @@ class FeedingStore extends ChangeNotifier {
   /// Returns once the appointment is stored here; the backup follows by itself.
   /// Throws when this device cannot store it.
   Future<void> saveAppointment(Appointment appointment) async {
-    await _storeAppointment(appointment.id, appointment, op: saveAppointmentOp);
+    final before = _appointment(appointment.id);
+    final op = before == null
+        ? saveAppointmentOp
+        : _editOp(saveAppointmentOp, _outbox[appointment.id], appointment.changedFields(before));
+    await _storeAppointment(appointment.id, appointment, op: op);
     notifyListeners();
     unawaited(_afterChange());
   }
@@ -515,12 +542,10 @@ class FeedingStore extends ChangeNotifier {
       await _repo.deleteEntry(id);
     }
     for (final entry in remote) {
-      if (_outbox[entry.id] == 'upsert') continue;
+      // The server's version wins, unless a change here still waits to be sent.
+      if (_outbox.containsKey(entry.id)) continue;
       final i = _entries.indexWhere((e) => e.id == entry.id);
       if (i >= 0) {
-        final localAt = _entries[i].updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final remoteAt = entry.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        if (remoteAt.isBefore(localAt)) continue;
         _entries[i] = entry;
       } else {
         _entries.add(entry);

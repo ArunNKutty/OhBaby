@@ -44,7 +44,8 @@ class Appointment {
   /// What was said, filled in afterwards.
   final String visitNotes;
 
-  /// The latest change wins when two devices edit the same appointment.
+  /// When it was last changed. The server keeps the change that reaches it
+  /// last, field by field, whatever this time says.
   final DateTime updatedAt;
 
   bool isOver(DateTime now) => visitIsOver(start, now);
@@ -61,6 +62,16 @@ class Appointment {
         'visit_notes': visitNotes,
         'updated_at': updatedAt.toUtc().toIso8601String(),
       };
+
+  /// The fields an edit changed, by their JSON names, so the server keeps what
+  /// another phone changed in the others.
+  Set<String> changedFields(Appointment before) {
+    final a = before.toJson(), b = toJson();
+    return {
+      for (final key in const ['kind', 'title', 'start_utc', 'with', 'place', 'notes', 'visit_notes'])
+        if (a[key] != b[key]) key,
+    };
+  }
 
   factory Appointment.fromJson(Map<String, dynamic> json) => Appointment(
         id: json['id'] as String,

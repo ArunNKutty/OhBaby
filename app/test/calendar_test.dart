@@ -474,7 +474,7 @@ void main() {
     final disk = await DriftFeedingRepository(db).load();
     for (final (appointments, outbox) in [(store.appointments, store.outbox), (disk.appointments, disk.outbox)]) {
       expect(appointments.single.title, 'New');
-      expect(outbox, {'a': saveAppointmentOp});
+      expect(outbox, {'a': '$saveAppointmentOp:title'});
     }
   });
 

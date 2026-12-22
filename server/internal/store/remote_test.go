@@ -50,15 +50,25 @@ func TestRemoteBabyData(t *testing.T) {
 	}
 
 	at := time.Date(2026, 12, 18, 19, 0, 0, 0, time.UTC)
-	entry, err := db.UpsertEntry(ctx, user, Entry{ID: uuid.NewString(), BabyID: baby, Type: "formula", StartUTC: at, EndUTC: at, OffsetMin: 60, AmountMl: 90, UpdatedAt: at})
+	entry, err := db.UpsertEntry(ctx, user, Entry{ID: uuid.NewString(), BabyID: baby, Type: "formula", StartUTC: at, EndUTC: at, OffsetMin: 60, AmountMl: 90, UpdatedAt: at}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !entry.StartUTC.Equal(at) {
 		t.Fatalf("entry start: %v, want %v", entry.StartUTC, at)
 	}
+	// An edit of one field keeps the others, and takes a newer change number.
+	edit := entry
+	edit.AmountMl, edit.Notes = 1, "spat up"
+	merged, err := db.UpsertEntry(ctx, user, edit, []string{"notes"})
+	if err != nil || merged.AmountMl != 90 || merged.Notes != "spat up" || merged.ChangeNo <= entry.ChangeNo {
+		t.Fatalf("merge entry: %+v %v", merged, err)
+	}
+	if gone, err := db.DeleteEntry(ctx, user, baby, entry.ID, at); err != nil || gone.DeletedAt == nil {
+		t.Fatalf("delete entry: %+v %v", gone, err)
+	}
 
-	saved, err := db.UpsertAppointment(ctx, user, Appointment{ID: id, BabyID: baby, Kind: "checkup", Title: "Check-up", StartUTC: at, Notes: "it's; fine?", UpdatedAt: at})
+	saved, err := db.UpsertAppointment(ctx, user, Appointment{ID: id, BabyID: baby, Kind: "checkup", Title: "Check-up", StartUTC: at, Notes: "it's; fine?", UpdatedAt: at}, nil)
 	if err != nil {
 		t.Fatalf("save appointment: %v", err)
 	}

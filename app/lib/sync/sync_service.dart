@@ -243,38 +243,42 @@ class SyncService {
 
   Future<void> _push(ApiClient api) async {
     final pending = Map<String, String>.of(store.outbox);
-    for (final entry in pending.entries) {
-      if (entry.value == saveAppointmentOp || entry.value.startsWith(deleteAppointmentOp)) continue;
+    for (final MapEntry(key: id, value: op) in pending.entries) {
+      if (op != 'delete' && !isEntryUpsert(op)) continue;
+      final path = '/v1/babies/${store.babyId}/entries/$id';
       try {
-      if (entry.value == 'delete') {
-        try {
-          await _authed(
-            api,
-            'DELETE',
-            '/v1/babies/${store.babyId}/entries/${entry.key}',
-            ok: const {200, 404},
-          );
-        } on ApiException catch (e) {
-          if (e.status != 404) rethrow;
-        }
-      } else {
-        final matches = store.entries.where((e) => e.id == entry.key);
-        if (matches.isEmpty) {
-          await store.ackOutbox(entry.key);
+        if (op == 'delete') {
+          await _authed(api, 'DELETE', path, ok: const {200, 404});
+          await store.ackOutbox(id);
           continue;
         }
-        await _authed(
-          api,
-          'PUT',
-          '/v1/babies/${store.babyId}/entries/${entry.key}',
-          body: entryToApi(matches.first),
-        );
-      }
-      await store.ackOutbox(entry.key);
+        Entry? stored() => store.entries.where((e) => e.id == id).firstOrNull;
+        final sent = stored();
+        if (sent == null) {
+          await store.ackOutbox(id);
+          continue;
+        }
+        final res = await _authed(api, 'PUT', path, body: {
+          ...entryToApi(sent),
+          if (opFields(op) case final fields?) 'fields': fields,
+        });
+        // Changed again while it was on its way: the new version still waits.
+        if (!identical(stored(), sent)) continue;
+        await store.ackOutbox(id);
+        // What the server keeps: this edit merged with other phones', or the
+        // delete that reached it first.
+        final row = jsonDecode(res.body);
+        if (row is! Map<String, dynamic>) continue;
+        if (row['deleted_at'] != null) {
+          await store.applyRemote(const [], deletedIds: {id});
+          continue;
+        }
+        final kept = row['id'] == id ? entryFromApi(row) : null;
+        if (kept != null) await store.applyRemote([kept], deletedIds: const {});
       } on ApiException catch (e) {
         if (!_refused(e)) rethrow;
-        await store.ackOutbox(entry.key);
-        await store.applyRemote(const [], deletedIds: {entry.key});
+        await store.ackOutbox(id);
+        await store.applyRemote(const [], deletedIds: {id});
         await store.setSyncToken('0'); // The pull brings back what the server has.
       }
     }
@@ -317,18 +321,20 @@ class SyncService {
       if (op.startsWith(deleteAppointmentOp)) {
         final res = await _authed(api, 'DELETE', path,
             query: {'at': op.substring(deleteAppointmentOp.length)}, ok: const {200, 404});
-        // Still there when another phone changed it after this delete.
         await store.applyAppointments([
           if (res.statusCode == 200) jsonDecode(res.body) as Map<String, dynamic>,
         ], sent: id);
-      } else if (op == saveAppointmentOp) {
+      } else if (isAppointmentSave(op)) {
         Appointment? stored() => store.appointments.where((a) => a.id == id).firstOrNull;
         final sent = stored();
         if (sent == null) continue; // Deleted since the loop began: the next sync sends that.
-        final res = await _authed(api, 'PUT', path, body: sent.toJson());
+        final res = await _authed(api, 'PUT', path, body: {
+          ...sent.toJson(),
+          if (opFields(op) case final fields?) 'fields': fields,
+        });
         // Changed again while it was on its way: the new version still waits.
         if (!identical(stored(), sent)) continue;
-        // The server answers with a newer version when another phone has one.
+        // The server answers with what it keeps: this edit merged with other phones'.
         await store.applyAppointments([jsonDecode(res.body) as Map<String, dynamic>], sent: id);
       }
       } on ApiException catch (e) {

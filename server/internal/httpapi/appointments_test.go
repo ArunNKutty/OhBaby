@@ -64,9 +64,9 @@ func TestAppointments(t *testing.T) {
 		t.Fatalf("list: %+v", first)
 	}
 
-	// An older change loses, and the answer carries the newer version.
-	if got := put(token, base+"/"+id, appointmentBody("2026-12-12T10:00:00Z", `,"title":"Old"`), http.StatusOK); got["title"] != "2-month check-up" {
-		t.Errorf("older change won: %v", got["title"])
+	// The change that arrives last wins, whatever time the phone gave it.
+	if got := put(token, base+"/"+id, appointmentBody("2026-12-12T10:00:00Z", `,"title":"Old"`), http.StatusOK); got["title"] != "Old" {
+		t.Errorf("later change lost: %v", got["title"])
 	}
 	put(token, base+"/"+id, appointmentBody("2026-12-13T11:00:00Z", `,"title":"Moved","with":"Dr Patel","place":"Clinic","notes":"Ask","visit_notes":"Fine"`), http.StatusOK)
 
@@ -83,18 +83,15 @@ func TestAppointments(t *testing.T) {
 		t.Errorf("changed by a stranger: %v", p.Appointments[0])
 	}
 
-	// So does a delete made before the last change, or without a time.
-	if rr := do(srv, http.MethodDelete, base+"/"+id+"?at=2026-12-13T10:59:59Z", token, nil); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"deleted":false`) {
-		t.Errorf("older delete: %d %s", rr.Code, rr.Body.String())
-	}
 	if rr := do(srv, http.MethodDelete, base+"/"+id, token, nil); rr.Code != http.StatusBadRequest {
 		t.Errorf("delete without a time: %d", rr.Code)
 	}
 
-	// A delete reaches other devices through the sync token, and can be retried.
+	// A delete wins even when its time is before the last change, reaches other
+	// devices through the sync token, and can be retried.
 	before := list("").SyncToken
 	for i := 0; i < 2; i++ {
-		if rr := do(srv, http.MethodDelete, base+"/"+id+"?at=2026-12-13T12:00:00.5Z", token, nil); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"deleted":true`) {
+		if rr := do(srv, http.MethodDelete, base+"/"+id+"?at=2026-12-13T10:59:59Z", token, nil); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"deleted":true`) {
 			t.Fatalf("delete %d: %d %s", i, rr.Code, rr.Body.String())
 		}
 	}
@@ -135,5 +132,46 @@ func TestAppointmentValidation(t *testing.T) {
 	// The limits count code points, not bytes.
 	if rr := do(srv, http.MethodPut, path, token, appointmentBody(at, `,"title":"`+strings.Repeat("é", 120)+`"`)); rr.Code != http.StatusOK {
 		t.Errorf("120 accented letters: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+// Two people edit different fields of one appointment: both edits are kept.
+func TestAppointmentFieldMerge(t *testing.T) {
+	srv, st := newTestServer(t)
+	const (
+		baby = "66666666-6666-4666-8666-666666666666"
+		id   = "77777777-7777-4777-8777-777777777777"
+	)
+	token := newFamily(t, srv, st, "55555555-5555-4555-8555-555555555555", baby)
+	path := "/v1/babies/" + baby + "/appointments/" + id
+	put := func(body []byte, want int) map[string]any {
+		t.Helper()
+		rr := do(srv, http.MethodPut, path, token, body)
+		if rr.Code != want {
+			t.Fatalf("put: got %d want %d: %s", rr.Code, want, rr.Body.String())
+		}
+		var got map[string]any
+		_ = json.Unmarshal(rr.Body.Bytes(), &got)
+		return got
+	}
+	put(appointmentBody("2026-12-13T10:00:00Z", `,"with":"Dr Patel","notes":"Ask"`), http.StatusOK)
+	// Phone A moves it to another place; phone B, which still had the old
+	// version, fills in what was said.
+	put(appointmentBody("2026-12-13T11:00:00Z", `,"with":"Dr Patel","place":"Clinic","notes":"Ask","fields":["place"]`), http.StatusOK)
+	got := put(appointmentBody("2026-12-13T10:30:00Z", `,"with":"Dr Lee","notes":"Ask","visit_notes":"All fine","fields":["visit_notes","with"]`), http.StatusOK)
+	for k, want := range map[string]any{"place": "Clinic", "visit_notes": "All fine", "with": "Dr Lee", "notes": "Ask"} {
+		if got[k] != want {
+			t.Errorf("%s = %#v, want %#v", k, got[k], want)
+		}
+	}
+	put(appointmentBody("2026-12-13T12:00:00Z", `,"fields":["created_by"]`), http.StatusBadRequest)
+	put(appointmentBody("2026-12-13T12:00:00Z", `,"fields":[]`), http.StatusBadRequest)
+
+	// An edit that arrives after the delete does not bring it back.
+	if rr := do(srv, http.MethodDelete, path+"?at=2026-12-13T12:00:00Z", token, nil); rr.Code != http.StatusOK {
+		t.Fatalf("delete: %d", rr.Code)
+	}
+	if got := put(appointmentBody("2026-12-13T13:00:00Z", `,"notes":"Late","fields":["notes"]`), http.StatusOK); got["deleted"] != true || got["notes"] != "" {
+		t.Errorf("edit brought back a deleted appointment: %v", got)
 	}
 }

@@ -172,6 +172,39 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
+  test('a sheet opened before a sync sends only what the user changed, not the old values', () async {
+    final (store, server, feed) = await synced();
+    final opened = store.entries.single;
+    // While the sheet is open, the sync brings another phone's 120 ml.
+    server.rows[feed.id]!['amount_ml'] = 120;
+    await SyncService(store).syncNow();
+    expect(store.entries.single.amountMl, 120);
+    // The sheet saves its 90 ml, unchanged, with a note.
+    await store.upsert(Entry(id: feed.id, type: feed.type, start: feed.start, end: feed.end, amountMl: 90, notes: 'Hiccups'), base: opened);
+    expect(store.outbox, {feed.id: 'upsert:notes'});
+    await SyncService(store).syncNow();
+    expect(store.entries.single.amountMl, 120);
+    expect(store.entries.single.notes, 'Hiccups');
+  });
+
+  test("an appointment sheet opened before a sync keeps the other phone's change", () async {
+    final store = await newStore();
+    final server = MergingServer();
+    store.api = server.client(store);
+    final opened = Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, updatedAt: testNow);
+    await store.saveAppointment(opened);
+    await SyncService(store).syncNow();
+    server.rows['a']!['place'] = 'Clinic';
+    await SyncService(store).syncNow();
+    await store.saveAppointment(
+        Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, notes: 'Bring the book', updatedAt: testNow),
+        base: opened);
+    expect(store.outbox, {'a': '$saveAppointmentOp:notes'});
+    await SyncService(store).syncNow();
+    expect(store.appointments.single.place, 'Clinic');
+    expect(store.appointments.single.notes, 'Bring the book');
+  });
+
   test('an edit of an entry deleted on another phone goes away here too', () async {
     final (store, server, feed) = await synced();
     server.rows[feed.id]!['deleted_at'] = '2026-10-13T20:00:00Z';

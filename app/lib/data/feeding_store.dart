@@ -222,11 +222,14 @@ class FeedingStore extends ChangeNotifier {
   String newId() => const Uuid().v4();
   String get anonId => _meta['anon_id'] ?? '';
 
-  Future<void> upsert(Entry entry) async {
+  /// Saves [entry]. [base] is the version the edit started from, when that was
+  /// a while ago: only the fields the user changed from it are sent, so a
+  /// change another phone made meanwhile is not sent back over.
+  Future<void> upsert(Entry entry, {Entry? base}) async {
     final at = now();
     final stamped = entry.copyWith(updatedAt: at.toUtc(), utcOffsetMin: at.timeZoneOffset.inMinutes);
     final i = _entries.indexWhere((e) => e.id == stamped.id);
-    final op = i < 0 ? 'upsert' : _editOp('upsert', _outbox[stamped.id], changedEntryFields(_entries[i], stamped));
+    final op = i < 0 ? 'upsert' : _editOp('upsert', _outbox[stamped.id], changedEntryFields(base ?? _entries[i], stamped));
     if (i >= 0) {
       _entries[i] = stamped;
     } else {
@@ -252,11 +255,12 @@ class FeedingStore extends ChangeNotifier {
 
   /// Returns once the appointment is stored here; the backup follows by itself.
   /// Throws when this device cannot store it.
-  Future<void> saveAppointment(Appointment appointment) async {
+  /// [base] is the version the edit started from, as for [upsert].
+  Future<void> saveAppointment(Appointment appointment, {Appointment? base}) async {
     final before = _appointment(appointment.id);
     final op = before == null
         ? saveAppointmentOp
-        : _editOp(saveAppointmentOp, _outbox[appointment.id], appointment.changedFields(before));
+        : _editOp(saveAppointmentOp, _outbox[appointment.id], appointment.changedFields(base ?? before));
     await _storeAppointment(appointment.id, appointment, op: op);
     notifyListeners();
     unawaited(_afterChange());

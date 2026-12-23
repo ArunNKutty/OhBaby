@@ -441,18 +441,21 @@ void main() {
     expect(store.entries.any((e) => e.type == EntryType.diaper && e.diaper == DiaperKind.dirty), isTrue);
   });
 
-  test('appointments that could not be stored are called a disk problem too', () async {
+  test('appointments that could not be stored are called a disk problem, and tried once', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final server = _Server();
     final repo = _PullRepository(db);
-    final store = FeedingStore(storageReady: false)..now = () => testNow;
+    final clock = TestClock();
+    final store = FeedingStore(storageReady: false)..now = () => clock.now;
     store
       ..api = server.client(store)
       ..performSync = SyncService(store).syncNow;
     await store.attachPersistentStorage(() async => repo);
     await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    serverHas(server, entry(EntryType.bottle, testNow, ml: 90)); // So the position is past 0.
     await store.performSync!();
+    clock.advance(const Duration(hours: 2));
     server.visits['a'] = {
       ...Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, updatedAt: testNow).toJson(),
       'deleted': false,
@@ -463,5 +466,11 @@ void main() {
     await store.performSync!();
     expect(store.syncError, contains('save the latest changes'));
     expect(store.appointments, isEmpty);
+    expect(server.appointmentPulls.last, '0', reason: 'the download that was due');
+
+    repo.failAppointment = false;
+    await store.performSync!();
+    expect(server.appointmentPulls.last, isNot('0'), reason: 'the next one asks from the saved position');
+    expect(store.appointments.single.title, 'Check-up', reason: 'the saved position is before it, so it still comes');
   });
 }

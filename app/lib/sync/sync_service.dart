@@ -50,6 +50,22 @@ class SyncService {
     return store.onTeam;
   }
 
+  /// Runs one download, whole when that is due. Each part is marked when it is
+  /// done, so one that keeps failing does not make the other download
+  /// everything again at every sync. A download that could not be stored is
+  /// marked too: asking for everything again would not help, and the position
+  /// was not moved, so the next syncs ask from the saved one.
+  Future<void> _download(String part, Future<void> Function(bool full) pull) async {
+    final full = store.fullPullDue(part);
+    try {
+      await pull(full);
+    } on StorageException {
+      if (full) store.markFullPull(part);
+      rethrow;
+    }
+    if (full) store.markFullPull(part);
+  }
+
   Future<void> syncNow() async {
     final api = store.api;
     if (api == null || !store.signedIn || store.needsSignIn || _running) return;
@@ -61,23 +77,9 @@ class SyncService {
       // Signing in again fixes a phone whose log and sync position disagree,
       // because it asks for everything. Do that on every launch, and once an
       // hour while the app stays open, without waiting for someone to notice.
-      // Each part is marked when it is done, so one that keeps failing does
-      // not make the other download everything again at every sync.
-      final fullEntries = store.fullPullDue('entries');
-      try {
-        await _pull(api, full: fullEntries);
-      } on StorageException {
-        // It was downloaded and could not be stored. Asking for everything
-        // again at every sync would not help; the position was not moved, so
-        // the next pulls ask from the saved one.
-        if (fullEntries) store.markFullPull('entries');
-        rethrow;
-      }
-      if (fullEntries) store.markFullPull('entries');
+      await _download('entries', (full) => _pull(api, full: full));
       await _pushAppointments(api);
-      final fullVisits = store.fullPullDue('appointments');
-      await _pullAppointments(api, full: fullVisits);
-      if (fullVisits) store.markFullPull('appointments');
+      await _download('appointments', (full) => _pullAppointments(api, full: full));
       await _syncPhoto(api);
       await _flushEvents(api);
       store.setSyncResult(at: DateTime.now());

@@ -313,7 +313,8 @@ class SyncService {
         if (entry != null) remote.add(entry);
       }
     }
-    await store.applyRemote(remote, deletedIds: deleted);
+    // A log out meanwhile: the position belongs to the account that left.
+    if (!await store.applyRemote(remote, deletedIds: deleted)) throw ApiException('Signed out during the sync.');
     final token = json['sync_token'];
     if (token != null) await store.setSyncToken(token.toString());
   }

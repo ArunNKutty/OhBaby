@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/app_database.dart';
@@ -77,6 +78,24 @@ class _Server {
           return ok({});
         }),
       );
+}
+
+/// Storage that can fail to store a pull, or log out while it is being stored.
+class _PullRepository extends DriftFeedingRepository {
+  _PullRepository(super.db);
+  bool failNext = false;
+  void Function()? whileStoring;
+
+  @override
+  Future<void> storeEntries(List<Entry> upserts, Set<String> deletes) {
+    if (failNext) {
+      failNext = false;
+      throw StateError('disk full');
+    }
+    final done = super.storeEntries(upserts, deletes);
+    whileStoring?.call();
+    return done;
+  }
 }
 
 void main() {
@@ -227,7 +246,7 @@ void main() {
     final rows = [for (var i = 0; i < 200; i++) entry(EntryType.diaper, testNow.add(Duration(minutes: i)), diaper: DiaperKind.wet, title: '$i')];
     final storing = store.applyRemote(rows, deletedIds: const {});
     await store.signOutLocal();
-    await storing;
+    expect(await storing, isFalse);
     expect(store.entries, isEmpty);
     expect((await DriftFeedingRepository(db).load()).entries, isEmpty);
   });
@@ -244,5 +263,74 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     expect(syncs, atOpen + 1);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  /// An entry the server has, as the server sends it.
+  void serverHas(_Server server, Entry e) {
+    server.rows[e.id] = {...entryToApi(e), 'id': e.id};
+    server.changeOf[e.id] = ++server.changes;
+  }
+
+  test('a pull that could not be stored is applied by the next one, not skipped', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    final repo = _PullRepository(db);
+    final store = FeedingStore(storageReady: false)..now = () => testNow;
+    store
+      ..api = server.client(store)
+      ..performSync = SyncService(store).syncNow;
+    await store.attachPersistentStorage(() async => repo);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await SyncService(store).syncNow();
+    serverHas(server, entry(EntryType.bottle, testNow, ml: 90));
+
+    repo.failNext = true;
+    await SyncService(store).syncNow();
+    expect(store.entries, isEmpty, reason: 'what was not stored is not shown as stored');
+    expect(store.syncToken, isNot('${server.changes}'));
+
+    await SyncService(store).syncNow();
+    expect(store.entries, hasLength(1));
+    expect((await DriftFeedingRepository(db).load()).entries, hasLength(1));
+  });
+
+  test('a log out while a pull is stored does not leave the old position behind', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    final repo = _PullRepository(db);
+    final store = FeedingStore(storageReady: false)..now = () => testNow;
+    store
+      ..api = server.client(store)
+      ..performSync = SyncService(store).syncNow;
+    await store.attachPersistentStorage(() async => repo);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await SyncService(store).syncNow();
+    serverHas(server, entry(EntryType.bottle, testNow, ml: 90));
+
+    repo.whileStoring = () => unawaited(store.signOutLocal());
+    await SyncService(store).syncNow();
+    await pumpEventQueue();
+    expect(store.entries, isEmpty);
+    expect(store.syncToken, isNull);
+    final disk = await DriftFeedingRepository(db).load();
+    expect(disk.entries, isEmpty);
+    expect(disk.meta['sync_token_v2'], isNull);
+  });
+
+  test("a deleted entry is removed from the device, and an unknown one is ignored", () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    final store = await open(db, server);
+    store.performSync = null;
+    final a = entry(EntryType.bottle, testNow, ml: 90);
+    final b = entry(EntryType.diaper, testNow, diaper: DiaperKind.wet);
+    await store.upsert(a);
+    await store.upsert(b);
+    await store.applyRemote(const [], deletedIds: {a.id, 'never-seen'});
+    expect(store.entries.map((e) => e.id), [b.id]);
+    expect((await DriftFeedingRepository(db).load()).entries.map((e) => e.id), [b.id]);
   });
 }

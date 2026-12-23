@@ -580,35 +580,65 @@ class FeedingStore extends ChangeNotifier {
     await _repo.removeOutbox(id);
   }
 
-  Future<void> applyRemote(List<Entry> remote, {required Set<String> deletedIds}) async {
+  /// Takes what a pull brought. False when the baby changed meanwhile (a log
+  /// out): nothing of it is kept, and the caller must not note a position.
+  Future<bool> applyRemote(List<Entry> remote, {required Set<String> deletedIds}) async {
     final baby = _babyId;
-    // Memory changes first and all at once, so a sync that runs meanwhile sees
-    // it. What is already here as the server has it is not written again.
+    // Memory changes first and all at once, so an edit made while this is
+    // stored sees it. What is already here as the server has it is not written
+    // again.
     final at = {for (var i = 0; i < _entries.length; i++) _entries[i].id: i};
-    final gone = deletedIds.where(at.containsKey).toSet();
+    final removed = [for (final id in deletedIds) if (at.containsKey(id)) _entries[at[id]!]];
+    final gone = {for (final e in removed) e.id};
     _entries.removeWhere((e) => gone.contains(e.id));
     at
       ..clear()
       ..addAll({for (var i = 0; i < _entries.length; i++) _entries[i].id: i});
     final changed = <Entry>[];
+    final replaced = <String, Entry?>{};
     for (final entry in remote) {
       // The server's version wins, unless a change here still waits to be sent.
       if (_outbox.containsKey(entry.id)) continue;
       final i = at[entry.id];
       if (i != null) {
         if (mapEquals(entryToApi(_entries[i]), entryToApi(entry))) continue;
+        replaced[entry.id] = _entries[i];
         _entries[i] = entry;
       } else {
+        replaced[entry.id] = null;
         at[entry.id] = _entries.length;
         _entries.add(entry);
       }
       changed.add(entry);
     }
     if (gone.isNotEmpty || changed.isNotEmpty) {
-      await _repo.storeEntries(changed, gone);
-      if (_babyId != baby) return; // Logged out meanwhile: nothing of it is shown.
+      try {
+        await _repo.storeEntries(changed, gone);
+      } catch (_) {
+        // Not stored: put back what was here, or the next pull would find the
+        // rows equal to the server's, skip them, and move past them.
+        if (_babyId == baby) _restore(removed, changed, replaced);
+        notifyListeners();
+        rethrow;
+      }
+      if (_babyId != baby) return false; // Logged out meanwhile.
     }
     notifyListeners();
+    return true;
+  }
+
+  /// Undoes [applyRemote]'s change of the log in memory, except for entries
+  /// changed here since.
+  void _restore(List<Entry> removed, List<Entry> changed, Map<String, Entry?> replaced) {
+    for (final entry in changed) {
+      final i = _entries.indexWhere((e) => identical(e, entry));
+      if (i < 0) continue;
+      final before = replaced[entry.id];
+      before == null ? _entries.removeAt(i) : _entries[i] = before;
+    }
+    for (final entry in removed) {
+      if (!_entries.any((e) => e.id == entry.id)) _entries.add(entry);
+    }
   }
 
   /// Clears everything on this device except the anonymous id and the

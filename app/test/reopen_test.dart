@@ -28,6 +28,7 @@ class _Server {
   int unauthorized = 0;
   final pulls = <String>[];
   final appointmentPulls = <String>[];
+  bool failAppointments = false;
   final visits = <String, Map<String, dynamic>>{};
   final visitChange = <String, int>{};
 
@@ -53,6 +54,7 @@ class _Server {
           if (path.endsWith('/appointments') && req.method == 'GET') {
             final after = int.parse(req.url.queryParameters['since'] ?? '0');
             appointmentPulls.add('${req.url.queryParameters['since']}');
+            if (failAppointments) return http.Response('{}', 500);
             return ok({
               'appointments': [for (final e in visits.entries) if (visitChange[e.key]! > after) e.value],
               'sync_token': changes,
@@ -86,10 +88,14 @@ class _PullRepository extends DriftFeedingRepository {
   bool failNext = false;
   void Function()? whileStoring;
 
+  /// Runs while a failing store is on its way.
+  Future<void> Function()? beforeFail;
+
   @override
-  Future<void> storeEntries(List<Entry> upserts, Set<String> deletes) {
+  Future<void> storeEntries(List<Entry> upserts, Set<String> deletes) async {
     if (failNext) {
       failNext = false;
+      await beforeFail?.call();
       throw StateError('disk full');
     }
     final done = super.storeEntries(upserts, deletes);
@@ -189,7 +195,8 @@ void main() {
     await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
     server.unauthorized = 100;
     await SyncService(store).syncNow();
-    expect(store.fullPullDue(), isTrue);
+    expect(store.fullPullDue('entries'), isTrue);
+    expect(store.fullPullDue('appointments'), isTrue);
   });
 
   test('the appointments are downloaded whole at launch too', () async {
@@ -288,6 +295,7 @@ void main() {
     repo.failNext = true;
     await SyncService(store).syncNow();
     expect(store.entries, isEmpty, reason: 'what was not stored is not shown as stored');
+    expect(store.syncError, contains('save the latest changes'), reason: 'a disk problem is not called a network problem');
     expect(store.syncToken, isNot('${server.changes}'));
 
     await SyncService(store).syncNow();
@@ -332,5 +340,80 @@ void main() {
     await store.applyRemote(const [], deletedIds: {a.id, 'never-seen'});
     expect(store.entries.map((e) => e.id), [b.id]);
     expect((await DriftFeedingRepository(db).load()).entries.map((e) => e.id), [b.id]);
+  });
+
+  test('one download that keeps failing does not make the other repeat at every sync', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server()..failAppointments = true;
+    final store = await open(db, server);
+    serverHas(server, entry(EntryType.bottle, testNow, ml: 90)); // So the position is not 0.
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    for (var i = 0; i < 3; i++) {
+      await store.performSync!();
+    }
+    expect(store.entries, hasLength(1));
+    expect(server.pulls.first, '0');
+    expect(server.pulls.skip(1), everyElement(isNot('0')), reason: 'the log was downloaded whole once');
+    expect(server.appointmentPulls, everyElement('0'), reason: 'the appointments, which keep failing, are asked for again');
+  });
+
+  /// A store on a clock, with a log of one bottle and one diaper that the server has too.
+  Future<(FeedingStore, _PullRepository, _Server, TestClock, Entry, Entry)> twoEntries(AppDatabase db) async {
+    final server = _Server();
+    final repo = _PullRepository(db);
+    final clock = TestClock();
+    final store = FeedingStore(storageReady: false)..now = () => clock.now;
+    store
+      ..api = server.client(store)
+      ..performSync = SyncService(store).syncNow;
+    await store.attachPersistentStorage(() async => repo);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await store.performSync!();
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 90));
+    await store.upsert(entry(EntryType.diaper, testNow, diaper: DiaperKind.wet));
+    await store.performSync!();
+    final bottle = store.entries.firstWhere((e) => e.type == EntryType.bottle);
+    final diaper = store.entries.firstWhere((e) => e.type == EntryType.diaper);
+    // The other phone changed the bottle and deleted the diaper.
+    serverHas(server, Entry(id: bottle.id, type: bottle.type, start: bottle.start, end: bottle.end, amountMl: 120, updatedAt: testNow.add(const Duration(minutes: 5))));
+    server.rows[diaper.id] = {...server.rows[diaper.id]!, 'deleted_at': '2026-10-13T21:30:00Z'};
+    server.changeOf[diaper.id] = ++server.changes;
+    clock.advance(const Duration(hours: 2));
+    return (store, repo, server, clock, bottle, diaper);
+  }
+
+  test('a pull that could not be stored puts back the entry it changed and the one it removed', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final (store, repo, _, _, bottle, diaper) = await twoEntries(db);
+
+    repo.failNext = true;
+    await store.performSync!();
+    expect(store.entries.firstWhere((e) => e.id == bottle.id).amountMl, 90);
+    expect(store.entries.any((e) => e.id == diaper.id), isTrue);
+
+    await store.performSync!();
+    expect(store.entries.firstWhere((e) => e.id == bottle.id).amountMl, 120);
+    expect(store.entries.any((e) => e.id == diaper.id), isFalse);
+    final disk = await DriftFeedingRepository(db).load();
+    expect(disk.entries.firstWhere((e) => e.id == bottle.id).amountMl, 120);
+    expect(disk.entries.any((e) => e.id == diaper.id), isFalse);
+  });
+
+  test('an edit made here while a pull fails is kept, and sent', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final (store, repo, server, _, bottle, _) = await twoEntries(db);
+
+    repo.failNext = true;
+    repo.beforeFail = () => store.upsert(Entry(id: bottle.id, type: bottle.type, start: bottle.start, end: bottle.end, amountMl: 120, notes: 'mine'));
+    await store.performSync!();
+    expect(store.entries.firstWhere((e) => e.id == bottle.id).notes, 'mine');
+    expect(store.outbox.keys, contains(bottle.id));
+
+    await store.performSync!();
+    expect(server.rows[bottle.id]!['notes'], 'mine');
+    expect(store.entries.firstWhere((e) => e.id == bottle.id).amountMl, 120);
   });
 }

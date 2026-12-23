@@ -40,6 +40,15 @@ String? _editOp(String save, String? pending, Set<String>? changed) {
   return '$save:${fields.join(',')}';
 }
 
+/// The device could not store what a sync brought. It is not a network problem.
+class StorageException implements Exception {
+  StorageException(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => 'StorageException: $cause';
+}
+
 /// In-memory view of the log. Every change goes through the repository.
 class FeedingStore extends ChangeNotifier {
   FeedingStore({FeedingRepository? repository, this.storageReady = true})
@@ -61,7 +70,7 @@ class FeedingStore extends ChangeNotifier {
   String? syncError;
   DateTime? lastSyncedAt;
   bool syncing = false;
-  DateTime? _lastFullPull;
+  final Map<String, DateTime> _lastFullPull = {};
   bool _needsSignIn = false;
   bool analyticsEnabled = false;
   ApiClient? api;
@@ -99,12 +108,13 @@ class FeedingStore extends ChangeNotifier {
   /// again when this long has passed.
   static const fullPullEvery = Duration(hours: 1);
 
-  bool fullPullDue() {
-    final last = _lastFullPull;
+  /// [part] is what is downloaded: 'entries' or 'appointments'.
+  bool fullPullDue(String part) {
+    final last = _lastFullPull[part];
     return last == null || now().difference(last) >= fullPullEvery;
   }
 
-  void markFullPull() => _lastFullPull = now();
+  void markFullPull(String part) => _lastFullPull[part] = now();
 
   /// The photo changed here and the server has not heard yet.
   bool get photoDirty => _meta['photo_dirty'] == '1';
@@ -614,12 +624,12 @@ class FeedingStore extends ChangeNotifier {
     if (gone.isNotEmpty || changed.isNotEmpty) {
       try {
         await _repo.storeEntries(changed, gone);
-      } catch (_) {
+      } catch (e, stack) {
         // Not stored: put back what was here, or the next pull would find the
         // rows equal to the server's, skip them, and move past them.
         if (_babyId == baby) _restore(removed, changed, replaced);
         notifyListeners();
-        rethrow;
+        Error.throwWithStackTrace(StorageException(e), stack);
       }
       if (_babyId != baby) return false; // Logged out meanwhile.
     }

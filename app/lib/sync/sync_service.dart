@@ -61,11 +61,15 @@ class SyncService {
       // Signing in again fixes a phone whose log and sync position disagree,
       // because it asks for everything. Do that on every launch, and once an
       // hour while the app stays open, without waiting for someone to notice.
-      final full = store.fullPullDue();
-      await _pull(api, full: full);
+      // Each part is marked when it is done, so one that keeps failing does
+      // not make the other download everything again at every sync.
+      final fullEntries = store.fullPullDue('entries');
+      await _pull(api, full: fullEntries);
+      if (fullEntries) store.markFullPull('entries');
       await _pushAppointments(api);
-      await _pullAppointments(api, full: full);
-      if (full) store.markFullPull();
+      final fullVisits = store.fullPullDue('appointments');
+      await _pullAppointments(api, full: fullVisits);
+      if (fullVisits) store.markFullPull('appointments');
       await _syncPhoto(api);
       await _flushEvents(api);
       store.setSyncResult(at: DateTime.now());
@@ -75,6 +79,9 @@ class SyncService {
       store.setSyncResult(
         error: "Couldn't sync just now. Everything is still saved on this device.",
       );
+    } on StorageException {
+      store.track('sync_failed', {'reason': 'storage'});
+      store.setSyncResult(error: "Couldn't save the latest changes on this device just now. It will try again.");
     } catch (_) {
       store.track('sync_failed', {'reason': 'network'});
       store.setSyncResult(

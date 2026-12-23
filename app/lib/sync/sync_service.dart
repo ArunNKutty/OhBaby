@@ -64,7 +64,15 @@ class SyncService {
       // Each part is marked when it is done, so one that keeps failing does
       // not make the other download everything again at every sync.
       final fullEntries = store.fullPullDue('entries');
-      await _pull(api, full: fullEntries);
+      try {
+        await _pull(api, full: fullEntries);
+      } on StorageException {
+        // It was downloaded and could not be stored. Asking for everything
+        // again at every sync would not help; the position was not moved, so
+        // the next pulls ask from the saved one.
+        if (fullEntries) store.markFullPull('entries');
+        rethrow;
+      }
       if (fullEntries) store.markFullPull('entries');
       await _pushAppointments(api);
       final fullVisits = store.fullPullDue('appointments');

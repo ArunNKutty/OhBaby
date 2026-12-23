@@ -331,7 +331,12 @@ class FeedingStore extends ChangeNotifier {
       if (_babyId != baby) return;
       final id = row['id'] as String;
       if (_outbox.containsKey(id)) continue;
-      await _storeAppointment(id, row['deleted'] == true ? null : Appointment.fromJson(row));
+      final next = row['deleted'] == true ? null : Appointment.fromJson(row);
+      try {
+        await _storeAppointment(id, next);
+      } catch (e, stack) {
+        Error.throwWithStackTrace(StorageException(e), stack);
+      }
     }
     if (_babyId != baby) return;
     if (syncToken != null) await _putMeta('appointments_sync_token', syncToken);

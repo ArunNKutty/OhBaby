@@ -86,7 +86,14 @@ class _Server {
 class _PullRepository extends DriftFeedingRepository {
   _PullRepository(super.db);
   bool failNext = false;
+  bool failAppointment = false;
   void Function()? whileStoring;
+
+  @override
+  Future<void> upsertAppointment(Appointment appointment, {String? op}) {
+    if (failAppointment) throw StateError('disk full');
+    return super.upsertAppointment(appointment, op: op);
+  }
 
   /// Runs while a failing store is on its way.
   Future<void> Function()? beforeFail;
@@ -415,5 +422,46 @@ void main() {
     await store.performSync!();
     expect(server.rows[bottle.id]!['notes'], 'mine');
     expect(store.entries.firstWhere((e) => e.id == bottle.id).amountMl, 120);
+  });
+
+  test('a download that could not be stored is not asked for whole again at every sync', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final (store, repo, server, _, _, _) = await twoEntries(db);
+    // The position is past the first changes, so an ordinary pull asks from it.
+    final position = '${server.changes}';
+    serverHas(server, entry(EntryType.diaper, testNow.add(const Duration(minutes: 9)), diaper: DiaperKind.dirty));
+
+    repo.failNext = true;
+    await store.performSync!();
+    expect(server.pulls.last, '0', reason: 'the download that was due, which failed to store');
+    await store.performSync!();
+    expect(server.pulls.last, isNot('0'), reason: 'the next one asks from the saved position, not from 0');
+    expect(int.parse(server.pulls.last), lessThan(int.parse(position) + 1));
+    expect(store.entries.any((e) => e.type == EntryType.diaper && e.diaper == DiaperKind.dirty), isTrue);
+  });
+
+  test('appointments that could not be stored are called a disk problem too', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    final repo = _PullRepository(db);
+    final store = FeedingStore(storageReady: false)..now = () => testNow;
+    store
+      ..api = server.client(store)
+      ..performSync = SyncService(store).syncNow;
+    await store.attachPersistentStorage(() async => repo);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await store.performSync!();
+    server.visits['a'] = {
+      ...Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, updatedAt: testNow).toJson(),
+      'deleted': false,
+    };
+    server.visitChange['a'] = ++server.changes;
+
+    repo.failAppointment = true;
+    await store.performSync!();
+    expect(store.syncError, contains('save the latest changes'));
+    expect(store.appointments, isEmpty);
   });
 }

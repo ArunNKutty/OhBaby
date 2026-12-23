@@ -10,6 +10,8 @@ In **Profile → Family**, the signed-in owner can create a link, copy it or sha
 
 The recipient signs in with their own account and taps **Join**. They become a member of the baby, and this phone then shows that baby: the same Today, Trends, Calendar, appointments and baby photo as everyone else in the family, kept on the phone and synced like the owner's, so it works offline too. There is no separate shared log to open. If a messaging app drops the fragment, paste the code from the invitation when prompted. You can also paste the link or code under **Join a family**. Only the first account to accept can use the invitation.
 
+When two people change the same entry or appointment before their phones sync, each phone sends only the fields it changed, so both changes are kept. When they changed the same field, the change that reaches the server last wins, whatever the phones' clocks say. A delete stays deleted. Every phone then shows the same result.
+
 **Can add and edit** members add, change and delete entries and appointments and change the baby's name and birth date. **View only** members see everything and change nothing; the server refuses their changes. Only the owner invites people or removes them.
 
 If the recipient already had a log of their own, what the phone had not sent yet is saved to their own baby first. That log stays in their account, but the phone shows the family's baby instead. A person belongs to one family at a time: a second invite is refused until the owner of the first removes them. If the owner removes someone, their phone goes back to their own baby, or a new empty one.

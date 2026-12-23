@@ -79,3 +79,26 @@ Entry? entryFromApi(Map<String, dynamic> json) {
     utcOffsetMin: offset,
   );
 }
+
+/// Fields that travel together, so a merge never mixes halves of two edits.
+const _entryGroups = [
+  {'start_utc', 'end_utc', 'utc_offset_min'},
+  {'left_ms', 'right_ms', 'end_side'},
+  {'amount_ml', 'left_ml', 'right_ml'},
+  {'diaper', 'rash'},
+  {'title', 'value', 'unit'},
+  {'notes'},
+];
+
+/// The API fields an edit changed, so the server keeps what another phone
+/// changed in the others. Null when the type changed: then the whole entry goes.
+Set<String>? changedEntryFields(Entry before, Entry after) {
+  final a = entryToApi(before), b = entryToApi(after);
+  if (a['type'] != b['type']) return null;
+  // Every save stamps the phone's offset: only a new time is a change.
+  bool changed(String key) => key != 'utc_offset_min' && a[key] != b[key];
+  return {
+    for (final group in _entryGroups)
+      if (group.any(changed)) ...group,
+  };
+}

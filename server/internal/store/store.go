@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -37,6 +39,9 @@ var (
 
 	// ErrForbidden is a member who may only look, not change.
 	ErrForbidden = errors.New("forbidden")
+
+	// ErrInvalidField is a field that cannot be changed on its own.
+	ErrInvalidField = errors.New("invalid field")
 )
 
 // Entry is one thing logged for a baby: a feed, a pump session, a diaper,
@@ -99,6 +104,10 @@ type Store struct {
 	db        database
 	connector *duckdb.Connector
 	remote    bool
+
+	// changing lets one change to baby data run at a time in this process, so
+	// they never conflict here; between servers, writeChange retries.
+	changing sync.Mutex
 }
 
 var (
@@ -201,6 +210,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{3, "migrations/003_invites.sql"},
 		{4, "migrations/004_team_members.sql"},
 		{5, "migrations/005_shared_data.sql"},
+		{6, "migrations/006_change_order.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {
@@ -240,6 +250,71 @@ func isConflict(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "conflict") || strings.Contains(msg, "transactioncontext")
+}
+
+// stmt is one statement of a change.
+type stmt struct {
+	query string
+	args  []any
+}
+
+// changeNo is the change number the running change took, for the baby whose id
+// is the argument.
+const changeNo = `(SELECT last_change FROM babies WHERE id = ?)`
+
+// writeChange saves a change to one baby's data in one transaction that first
+// takes the baby's next change number. Two changes to the same baby conflict on
+// that row and the later one is retried, so numbers come out in the order the
+// changes are saved: a pull never moves past a change still being saved. It
+// works the same over Quack, and across server instances.
+func (s *Store) writeChange(ctx context.Context, babyID string, stmts ...stmt) error {
+	try := func() error {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, `UPDATE babies SET last_change = nextval('change_seq') WHERE id = ?`, babyID); err != nil {
+			return err
+		}
+		for _, st := range stmts {
+			if _, err := tx.ExecContext(ctx, st.query, st.args...); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}
+	s.changing.Lock()
+	defer s.changing.Unlock()
+	var err error
+	for i := 0; i < 10; i++ {
+		if err = try(); err == nil || !isConflict(err) {
+			return err
+		}
+		time.Sleep(time.Duration(i+1) * 5 * time.Millisecond)
+	}
+	return err
+}
+
+// setColumns is "a = ?, b = ?" for the columns, with their values.
+func setColumns(cols []string, values map[string]any) (string, []any) {
+	parts := make([]string, len(cols))
+	args := make([]any, len(cols))
+	for i, c := range cols {
+		parts[i] = c + " = ?"
+		args[i] = values[c]
+	}
+	return strings.Join(parts, ", "), args
+}
+
+// onlyKnown checks that every field the app sent alone is one of cols.
+func onlyKnown(fields, cols []string) error {
+	for _, f := range fields {
+		if !slices.Contains(cols, f) {
+			return ErrInvalidField
+		}
+	}
+	return nil
 }
 
 func (s *Store) exec(ctx context.Context, query string, args ...any) error {
@@ -507,7 +582,30 @@ const entryColumns = `id, baby_id, type, start_utc, end_utc, utc_offset_min, lef
 	end_side, amount_ml, left_ml, right_ml, diaper, rash, title, value, unit, notes,
 	created_by, updated_at, deleted_at, change_no`
 
-func (s *Store) UpsertEntry(ctx context.Context, userID string, e Entry) (Entry, error) {
+// entryFields are the columns an edit can change, by the names the API uses.
+var entryFields = []string{
+	"type", "start_utc", "end_utc", "utc_offset_min", "left_ms", "right_ms", "end_side",
+	"amount_ml", "left_ml", "right_ml", "diaper", "rash", "title", "value", "unit", "notes",
+}
+
+func entryValues(e Entry) map[string]any {
+	return map[string]any{
+		"type": e.Type, "start_utc": e.StartUTC.UTC(), "end_utc": e.EndUTC.UTC(), "utc_offset_min": e.OffsetMin,
+		"left_ms": e.LeftMs, "right_ms": e.RightMs, "end_side": e.EndSide,
+		"amount_ml": e.AmountMl, "left_ml": e.LeftMl, "right_ml": e.RightMl,
+		"diaper": e.Diaper, "rash": e.Rash, "title": e.Title, "value": e.Value, "unit": e.Unit, "notes": e.Notes,
+	}
+}
+
+// UpsertEntry saves an entry and returns what the server has then. With
+// fields, an edit changes only those columns, so edits two people made to
+// different fields of one entry are both kept; for the same field, the edit
+// that arrives last wins. Without fields, the whole entry is replaced. A
+// deleted entry stays deleted.
+func (s *Store) UpsertEntry(ctx context.Context, userID string, e Entry, fields []string) (Entry, error) {
+	if err := onlyKnown(fields, entryFields); err != nil {
+		return Entry{}, err
+	}
 	if err := s.access(ctx, userID, e.BabyID, true); err != nil {
 		return Entry{}, err
 	}
@@ -518,43 +616,35 @@ func (s *Store) UpsertEntry(ctx context.Context, userID string, e Entry) (Entry,
 	if err == nil && existing.BabyID != e.BabyID {
 		return Entry{}, ErrConflict
 	}
-	e.CreatedBy = userID
-	if existing.CreatedBy != "" {
-		e.CreatedBy = existing.CreatedBy
+	values := entryValues(e)
+	var stmts []stmt
+	if errors.Is(err, ErrNotFound) {
+		cols := append([]string{"id", "baby_id"}, entryFields...)
+		cols = append(cols, "created_by", "updated_at", "change_no")
+		args := []any{e.ID, e.BabyID}
+		for _, c := range entryFields {
+			args = append(args, values[c])
+		}
+		args = append(args, userID, e.UpdatedAt.UTC(), e.BabyID)
+		stmts = append(stmts, stmt{`INSERT INTO entries (` + strings.Join(cols, ", ") + `)
+			VALUES (` + strings.Repeat("?, ", len(cols)-1) + changeNo + `)
+			ON CONFLICT (id) DO NOTHING`, args})
+	} else {
+		update := func(cols []string, where string, extra ...any) stmt {
+			set, args := setColumns(cols, values)
+			args = append(args, e.UpdatedAt.UTC(), e.BabyID, e.ID)
+			return stmt{`UPDATE entries SET ` + set + `, updated_at = ?, change_no = ` + changeNo + `
+				WHERE id = ? AND deleted_at IS NULL` + where, append(args, extra...)}
+		}
+		if fields == nil {
+			stmts = append(stmts, update(entryFields, ""))
+		} else {
+			// Fields of one type mean nothing for another: when someone changed
+			// the type meanwhile, this edit replaces the whole entry.
+			stmts = append(stmts, update(fields, " AND type = ?", e.Type), update(entryFields, " AND type <> ?", e.Type))
+		}
 	}
-	err = s.exec(ctx, `
-		INSERT INTO entries (
-			id, baby_id, type, start_utc, end_utc, utc_offset_min,
-			left_ms, right_ms, end_side, amount_ml, left_ml, right_ml,
-			diaper, rash, title, value, unit, notes, created_by, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET
-			type = excluded.type,
-			start_utc = excluded.start_utc,
-			end_utc = excluded.end_utc,
-			utc_offset_min = excluded.utc_offset_min,
-			left_ms = excluded.left_ms,
-			right_ms = excluded.right_ms,
-			end_side = excluded.end_side,
-			amount_ml = excluded.amount_ml,
-			left_ml = excluded.left_ml,
-			right_ml = excluded.right_ml,
-			diaper = excluded.diaper,
-			rash = excluded.rash,
-			title = excluded.title,
-			value = excluded.value,
-			unit = excluded.unit,
-			notes = excluded.notes,
-			updated_at = excluded.updated_at,
-			deleted_at = NULL,
-			change_no = nextval('change_seq')
-		WHERE entries.baby_id = excluded.baby_id
-		  AND entries.updated_at <= excluded.updated_at`,
-		e.ID, e.BabyID, e.Type, e.StartUTC.UTC(), e.EndUTC.UTC(), e.OffsetMin,
-		e.LeftMs, e.RightMs, e.EndSide, e.AmountMl, e.LeftMl, e.RightMl,
-		e.Diaper, e.Rash, e.Title, e.Value, e.Unit, e.Notes, e.CreatedBy, e.UpdatedAt.UTC(),
-	)
-	if err != nil {
+	if err := s.writeChange(ctx, e.BabyID, stmts...); err != nil {
 		return Entry{}, err
 	}
 	return s.getEntry(ctx, e.ID)
@@ -572,10 +662,10 @@ func (s *Store) DeleteEntry(ctx context.Context, userID, babyID, entryID string,
 		return Entry{}, ErrNotFound
 	}
 	if existing.DeletedAt == nil {
-		if err := s.exec(ctx, `
+		if err := s.writeChange(ctx, babyID, stmt{`
 			UPDATE entries
-			SET deleted_at = ?, updated_at = ?, change_no = nextval('change_seq')
-			WHERE id = ? AND baby_id = ?`, at.UTC(), at.UTC(), entryID, babyID); err != nil {
+			SET deleted_at = ?, updated_at = ?, change_no = ` + changeNo + `
+			WHERE id = ? AND baby_id = ? AND deleted_at IS NULL`, []any{at.UTC(), at.UTC(), babyID, entryID, babyID}}); err != nil {
 			return Entry{}, err
 		}
 	}

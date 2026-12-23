@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"strings"
 	"time"
 )
 
@@ -23,54 +23,71 @@ type Appointment struct {
 	ChangeNo   int64
 }
 
-// UpsertAppointment keeps the version with the latest UpdatedAt and returns it,
-// which is not the given one when the server already had a newer change.
-func (s *Store) UpsertAppointment(ctx context.Context, userID string, a Appointment) (Appointment, error) {
+// appointmentFields are the columns an edit can change.
+var appointmentFields = []string{"kind", "title", "start_utc", "with_whom", "place", "notes", "visit_notes"}
+
+// UpsertAppointment saves an appointment and returns what the server has then.
+// With fields, an edit changes only those columns, so edits two people made to
+// different fields are both kept; for the same field, the edit that arrives
+// last wins. Without fields, the whole appointment is replaced. A deleted
+// appointment stays deleted.
+func (s *Store) UpsertAppointment(ctx context.Context, userID string, a Appointment, fields []string) (Appointment, error) {
+	if err := onlyKnown(fields, appointmentFields); err != nil {
+		return Appointment{}, err
+	}
 	if err := s.access(ctx, userID, a.BabyID, true); err != nil {
 		return Appointment{}, err
 	}
-	err := s.exec(ctx, `
-		INSERT INTO appointments (
-			id, baby_id, kind, title, start_utc, with_whom, place, notes, visit_notes, created_by, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET
-			kind = excluded.kind,
-			title = excluded.title,
-			start_utc = excluded.start_utc,
-			with_whom = excluded.with_whom,
-			place = excluded.place,
-			notes = excluded.notes,
-			visit_notes = excluded.visit_notes,
-			updated_at = excluded.updated_at,
-			deleted_at = NULL,
-			change_no = nextval('change_seq')
-		WHERE appointments.baby_id = excluded.baby_id
-		  AND appointments.updated_at <= excluded.updated_at`,
-		a.ID, a.BabyID, a.Kind, a.Title, a.StartUTC.UTC(), a.With, a.Place, a.Notes, a.VisitNotes, userID, a.UpdatedAt.UTC(),
-	)
+	found, err := s.queryAppointments(ctx, `id = ?`, a.ID)
 	if err != nil {
 		return Appointment{}, err
 	}
-	saved, err := s.getAppointment(ctx, a.BabyID, a.ID)
-	if errors.Is(err, ErrNotFound) {
-		// The id exists, but for another baby.
+	if len(found) > 0 && found[0].BabyID != a.BabyID {
 		return Appointment{}, ErrConflict
 	}
-	return saved, err
+	values := map[string]any{
+		"kind": a.Kind, "title": a.Title, "start_utc": a.StartUTC.UTC(), "with_whom": a.With,
+		"place": a.Place, "notes": a.Notes, "visit_notes": a.VisitNotes,
+	}
+	var change stmt
+	if len(found) == 0 {
+		args := []any{a.ID, a.BabyID}
+		for _, c := range appointmentFields {
+			args = append(args, values[c])
+		}
+		change = stmt{`INSERT INTO appointments (id, baby_id, ` + strings.Join(appointmentFields, ", ") + `, created_by, updated_at, change_no)
+			VALUES (?, ?, ` + strings.Repeat("?, ", len(appointmentFields)+2) + changeNo + `)
+			ON CONFLICT (id) DO NOTHING`, append(args, userID, a.UpdatedAt.UTC(), a.BabyID)}
+	} else {
+		cols := fields
+		if cols == nil {
+			cols = appointmentFields
+		}
+		set, args := setColumns(cols, values)
+		change = stmt{`UPDATE appointments SET ` + set + `, updated_at = ?, change_no = ` + changeNo + `
+			WHERE id = ? AND deleted_at IS NULL`, append(args, a.UpdatedAt.UTC(), a.BabyID, a.ID)}
+	}
+	if err := s.writeChange(ctx, a.BabyID, change); err != nil {
+		return Appointment{}, err
+	}
+	return s.getAppointment(ctx, a.BabyID, a.ID)
 }
 
-// DeleteAppointment deletes unless the appointment changed after at, and
-// returns what is stored then. The row stays, without its texts, so that other
-// phones hear about the delete.
+// DeleteAppointment deletes, whenever the other changes were made: like an
+// edit, the delete that arrives last wins. It returns what is stored then. The
+// row stays, without its texts, so that other phones hear about the delete.
 func (s *Store) DeleteAppointment(ctx context.Context, userID, babyID, id string, at time.Time) (Appointment, error) {
 	if err := s.access(ctx, userID, babyID, true); err != nil {
 		return Appointment{}, err
 	}
-	if err := s.exec(ctx, `
+	if _, err := s.getAppointment(ctx, babyID, id); err != nil {
+		return Appointment{}, err
+	}
+	if err := s.writeChange(ctx, babyID, stmt{`
 		UPDATE appointments
 		SET title = '', with_whom = '', place = '', notes = '', visit_notes = '',
-			deleted_at = ?, updated_at = ?, change_no = nextval('change_seq')
-		WHERE id = ? AND baby_id = ? AND deleted_at IS NULL AND updated_at <= ?`, at.UTC(), at.UTC(), id, babyID, at.UTC()); err != nil {
+			deleted_at = ?, updated_at = ?, change_no = ` + changeNo + `
+		WHERE id = ? AND baby_id = ? AND deleted_at IS NULL`, []any{at.UTC(), at.UTC(), babyID, id, babyID}}); err != nil {
 		return Appointment{}, err
 	}
 	return s.getAppointment(ctx, babyID, id)

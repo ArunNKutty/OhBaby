@@ -29,7 +29,7 @@ mixin _MomentSheet<T extends StatefulWidget> on State<T> {
       });
 
   Future<void> finish(Entry entry) async {
-    await store.upsert(entry);
+    await store.upsert(entry, base: existing);
     store.track('entry_saved', {'type': entry.type.name, 'edit': existing != null});
     if (mounted) Navigator.pop(context, true);
   }

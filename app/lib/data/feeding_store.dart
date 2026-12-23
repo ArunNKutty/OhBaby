@@ -9,6 +9,7 @@ import '../models/appointment.dart';
 import '../models/entry.dart';
 import '../models/live_timer.dart';
 import '../sync/api_client.dart';
+import '../sync/entry_codec.dart';
 import 'feeding_repository.dart';
 import 'memory_repository.dart';
 
@@ -16,6 +17,27 @@ import 'memory_repository.dart';
 /// A delete is followed by its time: "appointment_delete:2026-12-13T10:00:00Z".
 const saveAppointmentOp = 'appointment_save';
 const deleteAppointmentOp = 'appointment_delete:';
+
+/// An edit of a record the server has lists the fields it changed, as in
+/// "upsert:notes" or "appointment_save:title,place", so the server keeps what
+/// another phone changed in the others. Without a list the whole record goes.
+bool isEntryUpsert(String op) => op == 'upsert' || op.startsWith('upsert:');
+bool isAppointmentSave(String op) => op == saveAppointmentOp || op.startsWith('$saveAppointmentOp:');
+
+/// The fields a save sends, or null for the whole record.
+List<String>? opFields(String op) {
+  final i = op.indexOf(':');
+  return i < 0 ? null : op.substring(i + 1).split(',');
+}
+
+/// The op for an edit of [changed] (null: everything) while [pending] waits to
+/// be sent. Null when there is nothing to send.
+String? _editOp(String save, String? pending, Set<String>? changed) {
+  if (changed == null || pending == save) return save;
+  final fields = {...?(pending == null ? null : opFields(pending)), ...changed};
+  if (fields.isEmpty) return pending;
+  return '$save:${fields.join(',')}';
+}
 
 /// In-memory view of the log. Every change goes through the repository.
 class FeedingStore extends ChangeNotifier {
@@ -200,17 +222,37 @@ class FeedingStore extends ChangeNotifier {
   String newId() => const Uuid().v4();
   String get anonId => _meta['anon_id'] ?? '';
 
-  Future<void> upsert(Entry entry) async {
+  /// Saves [entry]. [base] is the version the edit started from, when that was
+  /// a while ago: only the fields the user changed from it are sent and stored,
+  /// so a change another phone made meanwhile is kept here and on the server.
+  Future<void> upsert(Entry entry, {Entry? base}) async {
     final at = now();
-    final stamped = entry.copyWith(updatedAt: at.toUtc(), utcOffsetMin: at.timeZoneOffset.inMinutes);
+    var stamped = entry.copyWith(updatedAt: at.toUtc(), utcOffsetMin: at.timeZoneOffset.inMinutes);
     final i = _entries.indexWhere((e) => e.id == stamped.id);
+    final changed = i < 0 ? null : changedEntryFields(base ?? _entries[i], stamped);
+    final op = i < 0 ? 'upsert' : _editOp('upsert', _outbox[stamped.id], changed);
+    if (i >= 0 && op == null) return; // Nothing changed.
+    if (i >= 0 && base != null && changed != null) {
+      final mine = entryToApi(stamped);
+      stamped = entryFromApi({
+            ...entryToApi(_entries[i]),
+            for (final field in changed) field: mine[field],
+            'id': stamped.id,
+            'updated_at': mine['updated_at'],
+          }) ??
+          stamped;
+    }
     if (i >= 0) {
       _entries[i] = stamped;
     } else {
       _entries.add(stamped);
     }
+    // With the entry, before the wait: a sync that answers meanwhile narrows
+    // this op, and the narrowed op is the one stored below.
+    if (op != null) _outbox[stamped.id] = op;
     await _repo.upsertEntry(stamped);
-    await _queue(stamped.id, 'upsert');
+    final queued = _outbox[stamped.id];
+    if (op != null && queued != null) await _repo.setOutbox(stamped.id, queued);
     notifyListeners();
     await _afterChange();
   }
@@ -225,24 +267,29 @@ class FeedingStore extends ChangeNotifier {
 
   /// Returns once the appointment is stored here; the backup follows by itself.
   /// Throws when this device cannot store it.
-  Future<void> saveAppointment(Appointment appointment) async {
-    await _storeAppointment(appointment.id, appointment, op: saveAppointmentOp);
+  /// [base] is the version the edit started from, as for [upsert].
+  Future<void> saveAppointment(Appointment appointment, {Appointment? base}) async {
+    final before = _appointment(appointment.id);
+    final changed = before == null ? null : appointment.changedFields(base ?? before);
+    final op = changed == null ? saveAppointmentOp : _editOp(saveAppointmentOp, _outbox[appointment.id], changed);
+    if (before != null && op == null) return; // Nothing changed.
+    if (before != null && base != null) {
+      final mine = appointment.toJson();
+      appointment = Appointment.fromJson({
+        ...before.toJson(),
+        for (final field in changed!) field: mine[field],
+        'updated_at': mine['updated_at'],
+      });
+    }
+    await _storeAppointment(appointment.id, appointment, op: op);
     notifyListeners();
     unawaited(_afterChange());
   }
 
   Future<void> deleteAppointment(String id) async {
-    await _storeAppointment(id, null, op: '$deleteAppointmentOp${changeTime(id).toUtc().toIso8601String()}');
+    await _storeAppointment(id, null, op: '$deleteAppointmentOp${now().toUtc().toIso8601String()}');
     notifyListeners();
     unawaited(_afterChange());
-  }
-
-  /// The time to give a change made now. Never older than the stored version,
-  /// even when the phone that wrote it runs ahead, or the server would ignore
-  /// the change.
-  DateTime changeTime(String id) {
-    final stored = _appointment(id)?.updatedAt;
-    return stored != null && stored.isAfter(now()) ? stored : now();
   }
 
   /// Hides the Today banner for this appointment, on this device only.
@@ -504,6 +551,17 @@ class FeedingStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The [save] of [id] reached the server while it was edited again. Only
+  /// [changed], what differs from the version sent (null: everything), waits
+  /// now: sending the rest again would overwrite what another phone changed
+  /// since in those fields.
+  Future<void> sendOnlyChangedSince(String id, String save, Set<String>? changed) async {
+    final op = _outbox[id];
+    if (op == null || (op != save && !op.startsWith('$save:'))) return; // Deleted meanwhile.
+    if (changed != null && changed.isEmpty) return ackOutbox(id);
+    await _queue(id, changed == null ? save : '$save:${changed.join(',')}');
+  }
+
   Future<void> ackOutbox(String id) async {
     _outbox.remove(id);
     await _repo.removeOutbox(id);
@@ -515,12 +573,10 @@ class FeedingStore extends ChangeNotifier {
       await _repo.deleteEntry(id);
     }
     for (final entry in remote) {
-      if (_outbox[entry.id] == 'upsert') continue;
+      // The server's version wins, unless a change here still waits to be sent.
+      if (_outbox.containsKey(entry.id)) continue;
       final i = _entries.indexWhere((e) => e.id == entry.id);
       if (i >= 0) {
-        final localAt = _entries[i].updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final remoteAt = entry.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        if (remoteAt.isBefore(localAt)) continue;
         _entries[i] = entry;
       } else {
         _entries.add(entry);

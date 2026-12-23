@@ -98,8 +98,8 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
         place: place.text.trim(),
         notes: notes.text.trim(),
         visitNotes: visitNotes.text.trim(),
-        updatedAt: widget.store.changeTime(id),
-      )));
+        updatedAt: widget.store.now(),
+      ), base: existing));
 
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(

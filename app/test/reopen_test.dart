@@ -3,10 +3,14 @@ import 'dart:convert';
 import 'package:baby_feed_tracker/data/app_database.dart';
 import 'package:baby_feed_tracker/data/drift_repository.dart';
 import 'package:baby_feed_tracker/data/feeding_store.dart';
+import 'package:baby_feed_tracker/main.dart';
+import 'package:baby_feed_tracker/models/appointment.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
+import 'package:baby_feed_tracker/sync/entry_codec.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -22,6 +26,9 @@ class _Server {
   String baby = '';
   int unauthorized = 0;
   final pulls = <String>[];
+  final appointmentPulls = <String>[];
+  final visits = <String, Map<String, dynamic>>{};
+  final visitChange = <String, int>{};
 
   ApiClient client(FeedingStore store) => ApiClient(
         base: 'http://api.test',
@@ -42,7 +49,20 @@ class _Server {
               'sync_token': changes,
             });
           }
-          if (path.endsWith('/appointments')) return ok({'appointments': [], 'sync_token': 0});
+          if (path.endsWith('/appointments') && req.method == 'GET') {
+            final after = int.parse(req.url.queryParameters['since'] ?? '0');
+            appointmentPulls.add('${req.url.queryParameters['since']}');
+            return ok({
+              'appointments': [for (final e in visits.entries) if (visitChange[e.key]! > after) e.value],
+              'sync_token': changes,
+            });
+          }
+          if (req.method == 'PUT' && path.contains('/appointments/')) {
+            final id = path.split('/').last;
+            visits[id] = {...jsonDecode(req.body) as Map<String, dynamic>, 'id': id, 'deleted': false};
+            visitChange[id] = ++changes;
+            return ok(visits[id]!);
+          }
           if (path.endsWith('/photo')) return ok({'photo': null, 'version': 0});
           if (req.method == 'POST' && path == '/v1/babies') {
             baby = (jsonDecode(req.body) as Map<String, dynamic>)['id'] as String;
@@ -151,5 +171,78 @@ void main() {
     server.unauthorized = 100;
     await SyncService(store).syncNow();
     expect(store.fullPullDue(), isTrue);
+  });
+
+  test('the appointments are downloaded whole at launch too', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    var store = await open(db, server);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await SyncService(store).syncNow();
+    await store.saveAppointment(Appointment(id: 'a', kind: AppointmentKind.checkup, title: 'Check-up', start: testNow, updatedAt: testNow));
+    await SyncService(store).syncNow();
+    expect(server.visits, hasLength(1));
+
+    await db.delete(db.appointments).go();
+    await db.into(db.metaEntries).insertOnConflictUpdate(MetaEntriesCompanion.insert(key: 'appointments_sync_token', value: '9999'));
+    store = await open(db, server);
+    expect(store.appointments, isEmpty);
+    server.appointmentPulls.clear();
+    await SyncService(store).syncNow();
+    expect(server.appointmentPulls, ['0']);
+    expect(store.appointments.single.title, 'Check-up');
+  });
+
+  test('a full download leaves alone what still waits to be sent, and what is already here', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    final store = await open(db, server);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    await SyncService(store).syncNow();
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 90));
+    await store.upsert(entry(EntryType.diaper, testNow, diaper: DiaperKind.wet));
+    await SyncService(store).syncNow();
+    final bottle = store.entries.firstWhere((e) => e.type == EntryType.bottle);
+
+    // An edit made here while the download is on its way waits in the outbox.
+    store.performSync = null;
+    await store.upsert(Entry(id: bottle.id, type: bottle.type, start: bottle.start, end: bottle.end, amountMl: 120));
+    expect(store.outbox, hasLength(1));
+    final fromServer = server.rows.values.map((r) => entryFromApi(r)!).toList();
+    await store.applyRemote(fromServer, deletedIds: const {});
+    expect(store.entries.firstWhere((e) => e.id == bottle.id).amountMl, 120);
+    expect(store.entries, hasLength(2));
+    final disk = await DriftFeedingRepository(db).load();
+    expect(disk.entries.firstWhere((e) => e.id == bottle.id).amountMl, 120);
+  });
+
+  test('a log out while the download is being stored leaves nothing behind', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final server = _Server();
+    final store = await open(db, server);
+    await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    final rows = [for (var i = 0; i < 200; i++) entry(EntryType.diaper, testNow.add(Duration(minutes: i)), diaper: DiaperKind.wet, title: '$i')];
+    final storing = store.applyRemote(rows, deletedIds: const {});
+    await store.signOutLocal();
+    await storing;
+    expect(store.entries, isEmpty);
+    expect((await DriftFeedingRepository(db).load()).entries, isEmpty);
+  });
+
+  testWidgets('coming back to the app syncs at once', (tester) async {
+    final store = await newStore();
+    var syncs = 0;
+    store.performSync = () async => syncs++;
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, backgroundTasks: true, splashDuration: Duration.zero));
+    await tester.pumpAndSettle();
+    final atOpen = syncs;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    expect(syncs, atOpen);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(syncs, atOpen + 1);
+    await tester.pumpWidget(const SizedBox());
   });
 }

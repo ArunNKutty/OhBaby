@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
@@ -580,20 +581,32 @@ class FeedingStore extends ChangeNotifier {
   }
 
   Future<void> applyRemote(List<Entry> remote, {required Set<String> deletedIds}) async {
-    for (final id in deletedIds) {
-      _entries.removeWhere((e) => e.id == id);
-      await _repo.deleteEntry(id);
-    }
+    final baby = _babyId;
+    // Memory changes first and all at once, so a sync that runs meanwhile sees
+    // it. What is already here as the server has it is not written again.
+    final at = {for (var i = 0; i < _entries.length; i++) _entries[i].id: i};
+    final gone = deletedIds.where(at.containsKey).toSet();
+    _entries.removeWhere((e) => gone.contains(e.id));
+    at
+      ..clear()
+      ..addAll({for (var i = 0; i < _entries.length; i++) _entries[i].id: i});
+    final changed = <Entry>[];
     for (final entry in remote) {
       // The server's version wins, unless a change here still waits to be sent.
       if (_outbox.containsKey(entry.id)) continue;
-      final i = _entries.indexWhere((e) => e.id == entry.id);
-      if (i >= 0) {
+      final i = at[entry.id];
+      if (i != null) {
+        if (mapEquals(entryToApi(_entries[i]), entryToApi(entry))) continue;
         _entries[i] = entry;
       } else {
+        at[entry.id] = _entries.length;
         _entries.add(entry);
       }
-      await _repo.upsertEntry(entry);
+      changed.add(entry);
+    }
+    if (gone.isNotEmpty || changed.isNotEmpty) {
+      await _repo.storeEntries(changed, gone);
+      if (_babyId != baby) return; // Logged out meanwhile: nothing of it is shown.
     }
     notifyListeners();
   }

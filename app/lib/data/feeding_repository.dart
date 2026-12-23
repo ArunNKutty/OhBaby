@@ -29,6 +29,10 @@ abstract class FeedingRepository {
   Future<void> upsertEntry(Entry entry);
   Future<void> deleteEntry(String id);
 
+  /// What a pull brought, stored together: a log downloaded whole is thousands
+  /// of rows, and one write is much quicker than one per row.
+  Future<void> storeEntries(List<Entry> upserts, Set<String> deletes);
+
   /// With [op], also queues it for the server: both are stored, or neither.
   Future<void> upsertAppointment(Appointment appointment, {String? op});
   Future<void> deleteAppointment(String id, {String? op});

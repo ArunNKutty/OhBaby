@@ -60,6 +60,7 @@ class FeedingStore extends ChangeNotifier {
   String? syncError;
   DateTime? lastSyncedAt;
   bool syncing = false;
+  DateTime? _lastFullPull;
   bool _needsSignIn = false;
   bool analyticsEnabled = false;
   ApiClient? api;
@@ -92,6 +93,17 @@ class FeedingStore extends ChangeNotifier {
   // v2: phones that stored shifted times pull the whole log once more.
   String? get syncToken => _meta['sync_token_v2'];
   int get photoVersion => int.parse(_meta['photo_version'] ?? '0');
+
+  /// The log is downloaded whole at the first sync after the app starts, and
+  /// again when this long has passed.
+  static const fullPullEvery = Duration(hours: 1);
+
+  bool fullPullDue() {
+    final last = _lastFullPull;
+    return last == null || now().difference(last) >= fullPullEvery;
+  }
+
+  void markFullPull() => _lastFullPull = now();
 
   /// The photo changed here and the server has not heard yet.
   bool get photoDirty => _meta['photo_dirty'] == '1';

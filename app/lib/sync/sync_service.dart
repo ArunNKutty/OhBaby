@@ -58,9 +58,14 @@ class SyncService {
     try {
       await _ensureBaby(api);
       await _push(api);
-      await _pull(api);
+      // Signing in again fixes a phone whose log and sync position disagree,
+      // because it asks for everything. Do that on every launch, and once an
+      // hour while the app stays open, without waiting for someone to notice.
+      final full = store.fullPullDue();
+      await _pull(api, full: full);
       await _pushAppointments(api);
-      await _pullAppointments(api);
+      await _pullAppointments(api, full: full);
+      if (full) store.markFullPull();
       await _syncPhoto(api);
       await _flushEvents(api);
       store.setSyncResult(at: DateTime.now());
@@ -287,8 +292,8 @@ class SyncService {
     }
   }
 
-  Future<void> _pull(ApiClient api) async {
-    final since = store.syncToken ?? '0';
+  Future<void> _pull(ApiClient api, {bool full = false}) async {
+    final since = full ? '0' : store.syncToken ?? '0';
     final res = await _authed(
       api,
       'GET',
@@ -350,12 +355,12 @@ class SyncService {
     }
   }
 
-  Future<void> _pullAppointments(ApiClient api) async {
+  Future<void> _pullAppointments(ApiClient api, {bool full = false}) async {
     final res = await _authed(
       api,
       'GET',
       '/v1/babies/${store.babyId}/appointments',
-      query: {'since': store.appointmentsSyncToken},
+      query: {'since': full ? '0' : store.appointmentsSyncToken},
     );
     final json = jsonDecode(res.body) as Map<String, dynamic>;
     await store.applyAppointments(

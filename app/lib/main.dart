@@ -89,6 +89,8 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
       final api = widget.store.api;
       if (api != null) SyncService(widget.store).flushEvents();
     }
+    // Coming back to the app: sync now, not at the next tick.
+    if (state == AppLifecycleState.resumed) widget.store.performSync?.call();
   }
 
   @override

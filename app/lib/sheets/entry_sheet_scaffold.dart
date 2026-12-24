@@ -211,8 +211,10 @@ class _AmountStepperState extends State<AmountStepper> {
   }
 
   int? _parse(String raw) {
-    if (raw.isEmpty || raw == '.' || raw == ',') return 0;
-    return int.tryParse(raw.split(RegExp(r'[.,]')).first);
+    if (raw.isEmpty) return 0;
+    final whole = raw.split(RegExp(r'[.,]')).first;
+    if (whole.isEmpty) return 0;
+    return int.tryParse(whole);
   }
 
   void _show(int value) {
@@ -256,7 +258,7 @@ class _AmountStepperState extends State<AmountStepper> {
           child: TextField(
             controller: _text,
             focusNode: _focus,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textInputAction: TextInputAction.done,
             textAlign: TextAlign.center,
             style: style,

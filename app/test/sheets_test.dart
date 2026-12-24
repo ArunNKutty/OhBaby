@@ -107,6 +107,17 @@ void main() {
     await save(tester);
     expect(store.entries.single.amountMl, 90);
 
+    final logged = entry(EntryType.bottle, testNow.subtract(const Duration(hours: 1)), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.enterText(find.byType(TextField).first, '.5');
+    await tester.pump();
+    await save(tester);
+    expect(find.text('Add the amount.'), findsOneWidget);
+    expect(store.entries.where((e) => e.id == logged.id).single.amountMl, 90);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
     await openSheet(tester, BottleSheet(store: store));
     await tester.enterText(find.byType(TextField).first, '2001');
     await tester.pump();

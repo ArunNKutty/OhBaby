@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../models/trends.dart';
@@ -154,8 +155,15 @@ class TimeRow extends StatelessWidget {
   }
 }
 
-/// "−  150 ml  +" in steps of [step].
-class AmountStepper extends StatelessWidget {
+/// Digits, plus one decimal mark so a typed 90.5 can stay 90.5 until save.
+final _wholeMl = TextInputFormatter.withFunction((oldValue, newValue) {
+  final text = newValue.text;
+  if (text.isEmpty || RegExp(r'^\d*[.,]?\d*$').hasMatch(text)) return newValue;
+  return oldValue;
+});
+
+/// "−  150 ml  +" in steps of [step]. The number can also be typed.
+class AmountStepper extends StatefulWidget {
   const AmountStepper({super.key, required this.value, required this.onChanged, this.step = 10, this.max = 2000});
 
   final int value;
@@ -164,21 +172,109 @@ class AmountStepper extends StatelessWidget {
   final int max;
 
   @override
+  State<AmountStepper> createState() => _AmountStepperState();
+}
+
+class _AmountStepperState extends State<AmountStepper> {
+  late final TextEditingController _text;
+  late final FocusNode _focus;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(text: '${widget.value}');
+    _focus = FocusNode()..addListener(_onFocus);
+  }
+
+  @override
+  void didUpdateWidget(AmountStepper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value == oldWidget.value) return;
+    // Keep an empty field while the parent is 0 so a new amount can be typed.
+    if (_focus.hasFocus && _text.text.isEmpty && widget.value == 0) return;
+    if (_parse(_text.text) != widget.value) _show(widget.value);
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _onFocus() {
+    if (_focus.hasFocus) {
+      _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
+    } else {
+      _commit(_text.text);
+    }
+  }
+
+  int? _parse(String raw) {
+    if (raw.isEmpty) return 0;
+    final whole = raw.split(RegExp(r'[.,]')).first;
+    if (whole.isEmpty) return 0;
+    return int.tryParse(whole);
+  }
+
+  void _show(int value) {
+    final next = '$value';
+    _text.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
+  }
+
+  void _typed(String raw) {
+    final parsed = _parse(raw);
+    if (parsed == null) return;
+    final clamped = parsed.clamp(0, widget.max);
+    if (clamped != parsed) _show(clamped);
+    if (clamped != widget.value) widget.onChanged(clamped);
+  }
+
+  void _commit(String raw) {
+    final clamped = (_parse(raw) ?? widget.value).clamp(0, widget.max);
+    if (clamped != widget.value) widget.onChanged(clamped);
+    _show(clamped);
+  }
+
+  void _step(int next) {
+    _focus.unfocus();
+    widget.onChanged(next.clamp(0, widget.max));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final style = Theme.of(context).textTheme.titleMedium;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
           tooltip: 'Less',
-          onPressed: value <= 0 ? null : () => onChanged((value - step).clamp(0, max)),
+          onPressed: widget.value <= 0 ? null : () => _step(widget.value - widget.step),
           icon: Icon(Icons.remove, color: c.ink),
         ),
         SizedBox(
-          width: 76,
-          child: Text('$value ml', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+          width: 88,
+          child: TextField(
+            controller: _text,
+            focusNode: _focus,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            textAlign: TextAlign.center,
+            style: style,
+            inputFormatters: [_wholeMl, LengthLimitingTextInputFormatter(7)],
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              suffixText: 'ml',
+              suffixStyle: style,
+              contentPadding: EdgeInsets.zero,
+            ),
+            onChanged: _typed,
+            onSubmitted: _commit,
+          ),
         ),
-        RoundIconButton(icon: Icons.add, tooltip: 'More', size: 40, onPressed: () => onChanged((value + step).clamp(0, max))),
+        RoundIconButton(icon: Icons.add, tooltip: 'More', size: 40, onPressed: () => _step(widget.value + widget.step)),
       ],
     );
   }

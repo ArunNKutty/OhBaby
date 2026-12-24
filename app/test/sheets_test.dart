@@ -81,7 +81,7 @@ void main() {
     expect(find.text('Use last amount: 150 ml?'), findsOneWidget);
     await tester.tap(find.text('Yes'));
     await tester.pump();
-    expect(find.text('150 ml'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '150'), findsOneWidget);
     await tester.tap(find.byTooltip('More'));
     await tester.pump();
     await tester.tap(find.text('Breast milk'));
@@ -89,6 +89,40 @@ void main() {
     await save(tester);
     final saved = store.entries.firstWhere((e) => e.type == EntryType.breastMilk);
     expect(saved.amountMl, 160);
+  });
+
+  testWidgets('bottle: amount can be typed', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    final amount = find.byType(TextField).first;
+    await tester.tap(amount);
+    await tester.pump();
+    var typed = '';
+    for (final key in ['9', '0', '.', '5']) {
+      typed += key;
+      tester.testTextInput.updateEditingValue(TextEditingValue(text: typed, selection: TextSelection.collapsed(offset: typed.length)));
+      await tester.pump();
+      typed = tester.widget<TextField>(amount).controller!.text;
+    }
+    await save(tester);
+    expect(store.entries.single.amountMl, 90);
+
+    final logged = entry(EntryType.bottle, testNow.subtract(const Duration(hours: 1)), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.enterText(find.byType(TextField).first, '.5');
+    await tester.pump();
+    await save(tester);
+    expect(find.text('Add the amount.'), findsOneWidget);
+    expect(store.entries.where((e) => e.id == logged.id).single.amountMl, 90);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.enterText(find.byType(TextField).first, '2001');
+    await tester.pump();
+    await save(tester);
+    expect(store.entries.map((e) => e.amountMl), containsAll([90, 2000]));
   });
 
   testWidgets('pumping: per side adds up', (tester) async {

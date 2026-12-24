@@ -94,8 +94,16 @@ void main() {
   testWidgets('bottle: amount can be typed', (tester) async {
     final store = await newStore();
     await openSheet(tester, BottleSheet(store: store));
-    await tester.enterText(find.byType(TextField).first, '90.5');
+    final amount = find.byType(TextField).first;
+    await tester.tap(amount);
     await tester.pump();
+    var typed = '';
+    for (final key in ['9', '0', '.', '5']) {
+      typed += key;
+      tester.testTextInput.updateEditingValue(TextEditingValue(text: typed, selection: TextSelection.collapsed(offset: typed.length)));
+      await tester.pump();
+      typed = tester.widget<TextField>(amount).controller!.text;
+    }
     await save(tester);
     expect(store.entries.single.amountMl, 90);
 

@@ -155,11 +155,11 @@ class TimeRow extends StatelessWidget {
   }
 }
 
-/// Digits only. A decimal point keeps the whole millilitres, so 90.5 stays 90.
+/// Digits, plus one decimal mark so a typed 90.5 can stay 90.5 until save.
 final _wholeMl = TextInputFormatter.withFunction((oldValue, newValue) {
-  final whole = newValue.text.split(RegExp(r'[.,]')).first.replaceAll(RegExp(r'\D'), '');
-  if (whole == newValue.text) return newValue;
-  return TextEditingValue(text: whole, selection: TextSelection.collapsed(offset: whole.length));
+  final text = newValue.text;
+  if (text.isEmpty || RegExp(r'^\d*[.,]?\d*$').hasMatch(text)) return newValue;
+  return oldValue;
 });
 
 /// "−  150 ml  +" in steps of [step]. The number can also be typed.
@@ -210,7 +210,10 @@ class _AmountStepperState extends State<AmountStepper> {
     }
   }
 
-  int? _parse(String raw) => raw.isEmpty ? 0 : int.tryParse(raw);
+  int? _parse(String raw) {
+    if (raw.isEmpty || raw == '.' || raw == ',') return 0;
+    return int.tryParse(raw.split(RegExp(r'[.,]')).first);
+  }
 
   void _show(int value) {
     final next = '$value';
@@ -257,7 +260,7 @@ class _AmountStepperState extends State<AmountStepper> {
             textInputAction: TextInputAction.done,
             textAlign: TextAlign.center,
             style: style,
-            inputFormatters: [_wholeMl, LengthLimitingTextInputFormatter(4)],
+            inputFormatters: [_wholeMl, LengthLimitingTextInputFormatter(7)],
             decoration: InputDecoration(
               isDense: true,
               border: InputBorder.none,

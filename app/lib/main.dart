@@ -78,10 +78,8 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
     });
   }
 
-  Future<void> _onOpen() async {
-    widget.store.track('app_opened', {'display_mode': displayMode()});
-    await widget.store.performSync?.call();
-  }
+  // The launch sync runs once the saved data is read: see attachPersistentStorage.
+  void _onOpen() => widget.store.track('app_opened', {'display_mode': displayMode()});
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

@@ -186,6 +186,8 @@ class FeedingStore extends ChangeNotifier {
       _storageOpening = false;
       notifyListeners();
     }
+    // The launch sync ran before the sign-in was read from here and skipped.
+    unawaited(_afterChange());
   }
 
   Future<void> load() async {

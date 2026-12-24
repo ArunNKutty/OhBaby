@@ -81,7 +81,7 @@ void main() {
     expect(find.text('Use last amount: 150 ml?'), findsOneWidget);
     await tester.tap(find.text('Yes'));
     await tester.pump();
-    expect(find.text('150 ml'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '150'), findsOneWidget);
     await tester.tap(find.byTooltip('More'));
     await tester.pump();
     await tester.tap(find.text('Breast milk'));
@@ -89,6 +89,15 @@ void main() {
     await save(tester);
     final saved = store.entries.firstWhere((e) => e.type == EntryType.breastMilk);
     expect(saved.amountMl, 160);
+  });
+
+  testWidgets('bottle: amount can be typed', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.enterText(find.byType(TextField).first, '90');
+    await tester.pump();
+    await save(tester);
+    expect(store.entries.single.amountMl, 90);
   });
 
   testWidgets('pumping: per side adds up', (tester) async {

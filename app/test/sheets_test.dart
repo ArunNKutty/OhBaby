@@ -94,10 +94,16 @@ void main() {
   testWidgets('bottle: amount can be typed', (tester) async {
     final store = await newStore();
     await openSheet(tester, BottleSheet(store: store));
-    await tester.enterText(find.byType(TextField).first, '90');
+    await tester.enterText(find.byType(TextField).first, '90.5');
     await tester.pump();
     await save(tester);
     expect(store.entries.single.amountMl, 90);
+
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.enterText(find.byType(TextField).first, '2001');
+    await tester.pump();
+    await save(tester);
+    expect(store.entries.map((e) => e.amountMl), containsAll([90, 2000]));
   });
 
   testWidgets('pumping: per side adds up', (tester) async {

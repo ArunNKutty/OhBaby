@@ -155,6 +155,13 @@ class TimeRow extends StatelessWidget {
   }
 }
 
+/// Digits only. A decimal point keeps the whole millilitres, so 90.5 stays 90.
+final _wholeMl = TextInputFormatter.withFunction((oldValue, newValue) {
+  final whole = newValue.text.split(RegExp(r'[.,]')).first.replaceAll(RegExp(r'\D'), '');
+  if (whole == newValue.text) return newValue;
+  return TextEditingValue(text: whole, selection: TextSelection.collapsed(offset: whole.length));
+});
+
 /// "−  150 ml  +" in steps of [step]. The number can also be typed.
 class AmountStepper extends StatefulWidget {
   const AmountStepper({super.key, required this.value, required this.onChanged, this.step = 10, this.max = 2000});
@@ -250,7 +257,7 @@ class _AmountStepperState extends State<AmountStepper> {
             textInputAction: TextInputAction.done,
             textAlign: TextAlign.center,
             style: style,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+            inputFormatters: [_wholeMl, LengthLimitingTextInputFormatter(4)],
             decoration: InputDecoration(
               isDense: true,
               border: InputBorder.none,

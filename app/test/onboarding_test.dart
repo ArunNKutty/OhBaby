@@ -1,7 +1,16 @@
+import 'dart:convert';
+
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/onboarding/onboarding.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
+import 'package:baby_feed_tracker/screens/main_shell.dart';
+import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
+import 'package:baby_feed_tracker/sync/api_client.dart';
+import 'package:baby_feed_tracker/theme.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'helpers.dart';
 
@@ -57,5 +66,40 @@ void main() {
     expect(syncLeftAccountUnknown(store), isTrue);
     await store.adoptBaby('baby-1', 'River');
     expect(syncLeftAccountUnknown(store), isFalse);
+  });
+
+  for (final existing in [true, false]) {
+    testWidgets('signed-in Continue ${existing ? 'opens the dashboard for an existing baby' : 'asks a new account about the baby'}',
+        (tester) async {
+      phoneSize(tester);
+      final store = await newStore(onboardingComplete: false);
+      final patches = <Map<String, dynamic>>[];
+      store.api = ApiClient(httpClient: MockClient((request) async {
+        if (request.method == 'PATCH') patches.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return http.Response(
+            jsonEncode(request.url.path.endsWith('/status') ? {'configured': true, 'web': {}} : {}), 200);
+      }));
+      store.performSync = () async {
+        if (existing) await store.adoptBaby('baby-1', 'River');
+      };
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2),
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Dad'));
+      await tester.tap(find.text('Dad'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MainShell), existing ? findsOneWidget : findsNothing);
+      expect(patches.any((p) => p['relationship'] == 'Dad' && p['baby_id'] == 'baby-1'), existing);
+    });
+  }
+
+  test('a sync still running is not taken as an empty account', () async {
+    final store = await newStore(onboardingComplete: false);
+    store.setSyncing(true);
+    expect(syncLeftAccountUnknown(store), isTrue);
   });
 }

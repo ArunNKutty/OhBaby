@@ -61,11 +61,16 @@ class SyncService {
   Future<bool> acceptInvite(String code) async {
     await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
     // A sync that is running may not know about the new member yet.
+    await syncAfterRunning();
+    return store.onTeam;
+  }
+
+  /// A sync asked for while one runs returns at once, so wait for that one first.
+  Future<void> syncAfterRunning() async {
     for (var i = 0; store.syncing && i < 300; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     await (store.performSync ?? syncNow)();
-    return store.onTeam;
   }
 
   Future<void> syncNow() async {

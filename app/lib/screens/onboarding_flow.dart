@@ -319,13 +319,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   Future<void> _openHomeAfterAuth() async {
-    await store.performSync?.call();
+    await SyncService(store).syncAfterRunning();
     if (!mounted) return;
     // A failed sync looks like an empty account: show the error so they can retry.
     if (widget.kind != OnboardingKind.inviteNewUser && syncLeftAccountUnknown(store)) {
-      throw ApiException(store.syncError!);
+      throw ApiException(store.syncError ?? 'Still syncing your account. Try again in a moment.');
     }
     if (!needsOnboarding(store)) {
+      if (_relationship != null) await SyncService(store).saveMembershipRelationship(_relationship!);
       if (!store.onboardingComplete) await store.markOnboardingComplete();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));

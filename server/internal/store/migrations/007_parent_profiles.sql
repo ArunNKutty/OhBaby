@@ -1,0 +1,3 @@
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR;
+
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS relationship VARCHAR;

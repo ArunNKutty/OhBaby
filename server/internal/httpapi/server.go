@@ -58,6 +58,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/auth/firebase/exchange", s.firebaseExchange)
 	s.mux.HandleFunc("POST /v1/auth/refresh", s.refresh)
 	s.mux.HandleFunc("GET /v1/me", s.me)
+	s.mux.HandleFunc("PATCH /v1/me", s.patchMe)
 	s.mux.HandleFunc("DELETE /v1/me", s.deleteMe)
 	s.mux.HandleFunc("GET /v1/babies", s.listBabies)
 	s.mux.HandleFunc("POST /v1/babies", s.createBaby)

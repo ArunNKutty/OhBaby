@@ -6,8 +6,9 @@ import '../data/feeding_store.dart';
 import '../theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
-import 'login_screen.dart';
+import '../onboarding/onboarding.dart';
 import 'main_shell.dart';
+import 'onboarding_flow.dart';
 
 /// Shown on every launch for [duration], then the log for a signed-in user or
 /// the login page for everyone else. The saved session lives in on-device
@@ -37,11 +38,18 @@ class _SplashScreenState extends State<SplashScreen> {
     await Future.wait([Future<void>.delayed(widget.duration), _storageReady()]);
     if (!mounted) return;
     final store = widget.store;
+    final Widget home;
+    if (!store.signedIn) {
+      home = OnboardingFlow(store: store, kind: resolveOnboardingKind(store, signedIn: false));
+    } else if (needsOnboarding(store)) {
+      home = OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2);
+    } else {
+      home = MainShell(store: store);
+    }
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, __, ___) =>
-            store.signedIn ? MainShell(store: store) : LoginScreen(store: store),
+        pageBuilder: (_, __, ___) => home,
         transitionsBuilder: (_, animation, __, child) =>
             FadeTransition(opacity: animation, child: child),
       ),

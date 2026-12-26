@@ -57,3 +57,15 @@ Future<void> deleteFirebaseAccount() async {
   if (Firebase.apps.isEmpty) return;
   await FirebaseAuth.instance.currentUser?.delete();
 }
+
+Future<String> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
+  await _init(config);
+  final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email.trim(), password: password);
+  return _token(cred);
+}
+
+Future<String> signInWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
+  await _init(config);
+  final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(email: email.trim(), password: password);
+  return _token(cred);
+}

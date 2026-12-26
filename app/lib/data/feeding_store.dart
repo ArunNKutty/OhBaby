@@ -86,6 +86,9 @@ class FeedingStore extends ChangeNotifier {
   bool get needsSignIn => _needsSignIn;
   String? get userId => _meta['user_id'];
   String? get userEmail => _meta['user_email'];
+  String get userDisplayName => _meta['user_display_name'] ?? '';
+  String get membershipRelationship => _meta['membership_relationship'] ?? '';
+  bool get onboardingComplete => _meta['onboarding_complete'] == '1';
   String? get accessToken => _meta['access_token'];
   String? get refreshToken => _meta['refresh_token'];
   Map<String, String> get outbox => Map.unmodifiable(_outbox);
@@ -460,13 +463,28 @@ class FeedingStore extends ChangeNotifier {
     required String refreshToken,
     required String userId,
     required String email,
+    String? displayName,
   }) async {
     await _putMeta('access_token', accessToken);
     await _putMeta('refresh_token', refreshToken);
     await _putMeta('user_id', userId);
     await _putMeta('user_email', email);
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      await _putMeta('user_display_name', displayName.trim());
+    }
     _needsSignIn = false;
     syncError = null;
+    notifyListeners();
+  }
+
+  Future<void> setUserProfile({String? displayName, String? relationship}) async {
+    if (displayName != null) await _putMeta('user_display_name', displayName.trim());
+    if (relationship != null) await _putMeta('membership_relationship', relationship.trim());
+    notifyListeners();
+  }
+
+  Future<void> markOnboardingComplete() async {
+    await _putMeta('onboarding_complete', '1');
     notifyListeners();
   }
 

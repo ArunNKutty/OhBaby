@@ -17,7 +17,46 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"id": user.ID, "email": user.Email})
+	writeJSON(w, http.StatusOK, map[string]string{
+		"id":           user.ID,
+		"email":        user.Email,
+		"display_name": user.DisplayName,
+	})
+}
+
+func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
+	id, _ := s.userID(r)
+	var body struct {
+		DisplayName  string `json:"display_name"`
+		Relationship string `json:"relationship"`
+		BabyID       string `json:"baby_id"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_body"})
+		return
+	}
+	if name := strings.TrimSpace(body.DisplayName); name != "" {
+		if err := s.store.UpdateUserDisplayName(r.Context(), id, name); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_display_name"})
+			return
+		}
+	}
+	if rel := strings.TrimSpace(body.Relationship); rel != "" {
+		babyID := strings.TrimSpace(body.BabyID)
+		if !validUUID(babyID) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_baby"})
+			return
+		}
+		if err := s.store.UpdateMembershipRelationship(r.Context(), id, babyID, rel); err != nil {
+			if errors.Is(err, store.ErrForbidden) || errors.Is(err, store.ErrNotFound) {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+				return
+			}
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_relationship"})
+			return
+		}
+	}
+	s.me(w, r)
 }
 
 func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
@@ -49,9 +88,10 @@ func (s *Server) listBabies(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createBaby(w http.ResponseWriter, r *http.Request) {
 	id, _ := s.userID(r)
 	var body struct {
-		ID        string  `json:"id"`
-		Name      string  `json:"name"`
-		BirthDate *string `json:"birth_date"`
+		ID           string  `json:"id"`
+		Name         string  `json:"name"`
+		BirthDate    *string `json:"birth_date"`
+		Relationship string  `json:"relationship"`
 	}
 	if err := readJSON(r, &body); err != nil || !validUUID(body.ID) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_baby"})
@@ -76,6 +116,9 @@ func (s *Server) createBaby(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "create_failed"})
 		return
+	}
+	if rel := strings.TrimSpace(body.Relationship); rel != "" {
+		_ = s.store.UpdateMembershipRelationship(r.Context(), id, body.ID, rel)
 	}
 	writeJSON(w, http.StatusOK, baby)
 }

@@ -38,11 +38,17 @@ Future<void> startSession(FeedingStore store, String idToken, {SessionRecovery? 
   if (recovery != null && (!recovery.matches(store) || recovery.user != session.userId)) {
     throw ApiException('Choose the same Google account (${store.userEmail}) to sync this log. Your entries are still on this device.');
   }
+  var displayName = '';
+  try {
+    final profile = await store.api!.fetchProfile(session.accessToken);
+    displayName = profile['display_name'] as String? ?? '';
+  } catch (_) {}
   await store.rememberSession(
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
     userId: session.userId,
     email: session.email,
+    displayName: displayName,
   );
   store.track('sign_in_completed');
   await store.performSync?.call();

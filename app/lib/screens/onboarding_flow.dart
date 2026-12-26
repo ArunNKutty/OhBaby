@@ -1,0 +1,646 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../auth/firebase_sign_in.dart';
+import '../auth/sign_in_flow.dart';
+import '../data/feeding_store.dart';
+import '../models/family.dart';
+import '../models/trends.dart';
+import '../onboarding/onboarding.dart';
+import '../platform/browser.dart';
+import '../sync/api_client.dart';
+import '../sync/sync_service.dart';
+import '../theme.dart';
+import '../widgets/app_logo.dart';
+import '../widgets/common.dart';
+import 'main_shell.dart';
+
+/// Multi-step onboarding for new accounts, invite links, and signed-in parents.
+class OnboardingFlow extends StatefulWidget {
+  const OnboardingFlow({
+    super.key,
+    required this.store,
+    required this.kind,
+    this.initialStep = 0,
+  });
+
+  final FeedingStore store;
+  final OnboardingKind kind;
+  final int initialStep;
+
+  @override
+  State<OnboardingFlow> createState() => _OnboardingFlowState();
+}
+
+class _OnboardingFlowState extends State<OnboardingFlow> {
+  late int _step = widget.initialStep.clamp(0, onboardingStepCount(widget.kind) - 1);
+  late final _parentName = TextEditingController(text: _initialName());
+  late final _babyName = TextEditingController();
+  late final _email = TextEditingController();
+  late final _password = TextEditingController();
+  String? _relationship;
+  DateTime? _birthDate;
+  bool _obscurePassword = true;
+  bool _busy = false;
+  String? _error;
+  bool _signedInOnSetup = widget.store.signedIn;
+  late Future<FirebaseAuthStatus> _firebase;
+
+  FeedingStore get store => widget.store;
+
+  String _initialName() {
+    if (store.userDisplayName.isNotEmpty) return store.userDisplayName;
+    final mail = store.userEmail;
+    if (mail != null && mail.contains('@')) return mail.split('@').first;
+    return '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _firebase = store.api!.firebaseStatus();
+    if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
+      _step = 2;
+    }
+  }
+
+  @override
+  void dispose() {
+    _parentName.dispose();
+    _babyName.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  int get _maxStep => onboardingStepCount(widget.kind) - 1;
+
+  bool get _showCredentials => !_signedInOnSetup && widget.kind != OnboardingKind.returningUser;
+
+  void _back() {
+    if (_step == 0) {
+      if (store.signedIn) {
+        Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
+      }
+      return;
+    }
+    setState(() => _step -= 1);
+  }
+
+  void _skipIntro() => setState(() => _step = 2);
+
+  Future<void> _finish() async {
+    if (widget.kind == OnboardingKind.inviteNewUser) {
+      await _completeInviteJoin();
+    } else if (_step < _maxStep) {
+      setState(() => _step += 1);
+    } else {
+      await _completeWithBaby();
+    }
+  }
+
+  Future<void> _completeInviteJoin() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _persistProfile();
+      final code = inviteCode(pendingInvite ?? takeInvite() ?? '');
+      if (code != null) {
+        await SyncService(store).acceptInvite(code);
+        takeInvite();
+      }
+      await store.markOnboardingComplete();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Something went wrong. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _completeWithBaby() async {
+    final babyName = _babyName.text.trim();
+    if (babyName.isEmpty) {
+      setState(() => _error = 'Enter a name.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await store.setBabyName(babyName);
+      if (_birthDate != null) await store.setBirthDate(_birthDate!);
+      if (_relationship != null) await store.setUserProfile(relationship: _relationship);
+      await SyncService(store).saveParentProfile(_parentName.text.trim(), _relationship ?? 'Parent');
+      await store.performSync?.call();
+      await store.markOnboardingComplete();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Something went wrong. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _persistProfile() async {
+    await store.setUserProfile(displayName: _parentName.text.trim(), relationship: _relationship);
+    await SyncService(store).saveParentProfile(_parentName.text.trim(), _relationship ?? 'Parent');
+  }
+
+  Future<void> _submitSetup() async {
+    final name = _parentName.text.trim();
+    if (name.isEmpty || _relationship == null) {
+      setState(() => _error = 'Enter your name and how you are related to the baby.');
+      return;
+    }
+    if (_showCredentials) {
+      if (_email.text.trim().isEmpty || _password.text.length < 8) {
+        setState(() => _error = 'Enter a valid email and a password of at least 8 characters.');
+        return;
+      }
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final status = await _firebase;
+      if (!status.configured || status.web == null) {
+        throw ApiException('Sign-in is not set up on this server yet.');
+      }
+      if (_showCredentials) {
+        final idToken = await signUpWithEmailPassword(status.web!, _email.text, _password.text);
+        await startSession(store, idToken);
+        _signedInOnSetup = true;
+      }
+      await _persistProfile();
+      if (showsBabyStep(widget.kind)) {
+        setState(() {
+          _busy = false;
+          _step = 3;
+        });
+        return;
+      }
+      await _completeInviteJoin();
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Could not create your account. Please try again.');
+    } finally {
+      if (mounted && _busy) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _signInExisting() async {
+    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _error = 'Enter your email and password.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final status = await _firebase;
+      if (!status.configured || status.web == null) {
+        throw ApiException('Sign-in is not set up on this server yet.');
+      }
+      final idToken = await signInWithEmailPassword(status.web!, _email.text, _password.text);
+      await startSession(store, idToken);
+      final profile = await store.api!.fetchProfile(store.accessToken!);
+      await store.setUserProfile(displayName: profile['display_name'] as String? ?? '');
+      _signedInOnSetup = true;
+      _parentName.text = store.userDisplayName.isNotEmpty ? store.userDisplayName : _initialName();
+      setState(() {});
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Sign in did not work. Check your details and try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      backgroundColor: c.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+              child: Row(
+                children: [
+                  if (_step > 0)
+                    IconButton(onPressed: _busy ? null : _back, icon: const Icon(Icons.arrow_back))
+                  else
+                    const SizedBox(width: 48),
+                  Expanded(child: Center(child: _Dots(active: _step, count: onboardingStepCount(widget.kind)))),
+                  if (_step < 2 && !store.signedIn)
+                    TextButton(onPressed: _busy ? null : _skipIntro, child: const Text('Skip'))
+                  else
+                    const SizedBox(width: 48),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: switch (_step) {
+                  0 => _WelcomeStep(text: text),
+                  1 => _DayNightStep(text: text),
+                  2 => _SetupStep(
+                      name: _parentName,
+                      email: _email,
+                      password: _password,
+                      relationship: _relationship,
+                      onRelationship: (r) => setState(() => _relationship = r),
+                      showCredentials: _showCredentials,
+                      signedIn: _signedInOnSetup,
+                      obscurePassword: _obscurePassword,
+                      onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
+                      onSignIn: _signInExisting,
+                      text: text,
+                    ),
+                  _ => _BabyStep(
+                      name: _babyName,
+                      birthDate: _birthDate,
+                      onPickDate: () async {
+                        final now = store.now();
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _birthDate ?? now,
+                          firstDate: DateTime(now.year - 6),
+                          lastDate: now,
+                          helpText: 'Date of birth',
+                        );
+                        if (picked != null) setState(() => _birthDate = picked);
+                      },
+                      text: text,
+                    ),
+                },
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: c.muted)),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+              child: FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () {
+                        if (_step == 0 || _step == 1) {
+                          setState(() => _step += 1);
+                        } else if (_step == 2) {
+                          _submitSetup();
+                        } else if (_step == 3) {
+                          _finish();
+                        }
+                      },
+                child: Text(_busy
+                    ? 'Please wait…'
+                    : _step == 0
+                        ? 'Get started'
+                        : _step == 2
+                            ? (_showCredentials ? 'Create account' : 'Continue')
+                            : _step == 3
+                                ? 'Let\'s begin'
+                                : 'Continue'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Dots extends StatelessWidget {
+  const _Dots({required this.active, required this.count});
+
+  final int active;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < count; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            width: i == active ? 22 : 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: i == active ? c.primary : c.divider,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _WelcomeStep extends StatelessWidget {
+  const _WelcomeStep({required this.text});
+
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      children: [
+        const SizedBox(height: 12),
+        const BabyAvatar(size: 164),
+        const SizedBox(height: 24),
+        Text('Welcome to ${AppLogo.name}', textAlign: TextAlign.center, style: text.headlineMedium),
+        const SizedBox(height: 12),
+        Text(
+          'The early days go by in a blur. We\'ll keep track of the feeds, naps and diaper changes, '
+          'so you can spend less time remembering and more time with your little one.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: c.muted, height: 1.45, fontSize: 16),
+        ),
+        const SizedBox(height: 24),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: const [
+            _FeaturePill('Feeds', Icons.favorite_border, Color(0xFFEACFC0)),
+            _FeaturePill('Pumping', Icons.water_drop_outlined, Color(0xFFCCDCE3)),
+            _FeaturePill('Diapers', Icons.baby_changing_station_outlined, Color(0xFFCFE0DA)),
+            _FeaturePill('Sleep', Icons.bedtime_outlined, Color(0xFFDCD6EA)),
+            _FeaturePill('Growth', Icons.straighten, Color(0xFFE5D8C8)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _FeaturePill extends StatelessWidget {
+  const _FeaturePill(this.label, this.icon, this.tint);
+
+  final String label;
+  final IconData icon;
+  final Color tint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(radius: 14, backgroundColor: tint, child: Icon(icon, size: 16)),
+          const SizedBox(width: 8),
+          Text(label),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayNightStep extends StatelessWidget {
+  const _DayNightStep({required this.text});
+
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('We\'ve got you, day and night', style: text.headlineMedium),
+        const SizedBox(height: 8),
+        Text('Everything in one place, even at 3am.', style: TextStyle(color: c.muted, fontSize: 16)),
+        const SizedBox(height: 20),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.1,
+          children: const [
+            _FeatureCard('One-tap logging', Icons.touch_app_outlined, Color(0xFFEACFC0)),
+            _FeatureCard('Your day at a glance', Icons.view_day_outlined, Color(0xFFCCDCE3)),
+            _FeatureCard('Rhythms and trends', Icons.show_chart, Color(0xFFDCD6EA)),
+            _FeatureCard('Check-up reminders', Icons.event_outlined, Color(0xFFCFE0DA)),
+            _FeatureCard('Health passport', Icons.verified_user_outlined, Color(0xFFE8D0D8)),
+            _FeatureCard('Share with family', Icons.group_add_outlined, Color(0xFFE5D8C8)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _FeatureCard extends StatelessWidget {
+  const _FeatureCard(this.title, this.icon, this.bg);
+
+  final String title;
+  final IconData icon;
+  final Color bg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(backgroundColor: Colors.white, child: Icon(icon)),
+          const Spacer(),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SetupStep extends StatelessWidget {
+  const _SetupStep({
+    required this.name,
+    required this.email,
+    required this.password,
+    required this.relationship,
+    required this.onRelationship,
+    required this.showCredentials,
+    required this.signedIn,
+    required this.obscurePassword,
+    required this.onTogglePassword,
+    required this.onSignIn,
+    required this.text,
+  });
+
+  final TextEditingController name;
+  final TextEditingController email;
+  final TextEditingController password;
+  final String? relationship;
+  final ValueChanged<String> onRelationship;
+  final bool showCredentials;
+  final bool signedIn;
+  final bool obscurePassword;
+  final VoidCallback onTogglePassword;
+  final Future<void> Function() onSignIn;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Let\'s get you set up', style: text.headlineMedium),
+        const SizedBox(height: 8),
+        Text(
+          'An account keeps everything you log safe, and lets family join you later.',
+          style: TextStyle(color: c.muted, height: 1.4),
+        ),
+        const SizedBox(height: 24),
+        TextField(
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Your name'),
+          textCapitalization: TextCapitalization.words,
+        ),
+        const SizedBox(height: 20),
+        Text('Who are you to the baby?', style: text.titleMedium),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final role in onboardingRelationships)
+              ChoiceChip(
+                label: Text(role),
+                selected: relationship == role,
+                onSelected: (_) => onRelationship(role),
+              ),
+          ],
+        ),
+        if (showCredentials) ...[
+          const SizedBox(height: 20),
+          TextField(
+            controller: email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: password,
+            obscureText: obscurePassword,
+            decoration: InputDecoration(
+              labelText: 'Password',
+              helperText: 'At least 8 characters',
+              suffixIcon: IconButton(
+                onPressed: onTogglePassword,
+                icon: Icon(obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: onSignIn,
+            child: const Text('Already have an account? Log in'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _BabyStep extends StatelessWidget {
+  const _BabyStep({
+    required this.name,
+    required this.birthDate,
+    required this.onPickDate,
+    required this.text,
+  });
+
+  final TextEditingController name;
+  final DateTime? birthDate;
+  final VoidCallback onPickDate;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final age = birthDate == null ? null : ageLabel(birthDate!, DateTime.now());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Now, tell us about your little one', style: text.headlineMedium),
+        const SizedBox(height: 8),
+        Text(
+          'Their name and birthday let us show how old they are on Today and in the health passport. '
+          'A photo is a lovely extra. You can change any of this later.',
+          style: TextStyle(color: c.muted, height: 1.45),
+        ),
+        const SizedBox(height: 20),
+        Center(child: BabyAvatar(size: 128)),
+        const SizedBox(height: 8),
+        Center(child: Text('Add a photo', style: text.titleMedium)),
+        const SizedBox(height: 20),
+        TextField(
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Baby\'s name'),
+          textCapitalization: TextCapitalization.words,
+        ),
+        const SizedBox(height: 16),
+        ListTile(
+          onTap: onPickDate,
+          tileColor: c.pill,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          leading: const Icon(Icons.cake_outlined),
+          title: const Text('Date of birth'),
+          subtitle: birthDate == null
+              ? null
+              : Text('${DateFormat('d MMMM yyyy').format(birthDate!)}${age == null ? '' : ' · $age'}'),
+          trailing: const Icon(Icons.chevron_right),
+        ),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: () => name.text = '',
+          child: const Text('I\'ll add these later'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Routes after splash based on session and onboarding state.
+Future<Widget> onboardingAwareHome(FeedingStore store) async {
+  if (!store.signedIn) {
+    return OnboardingFlow(store: store, kind: resolveOnboardingKind(store, signedIn: false));
+  }
+  if (needsOnboarding(store)) {
+    return OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2);
+  }
+  return MainShell(store: store);
+}

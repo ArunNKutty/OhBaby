@@ -16,7 +16,7 @@ void main() {
   });
 
   test('signed-in user with empty profile still needs onboarding', () async {
-    final store = await newStore();
+    final store = await newStore(onboardingComplete: false);
     expect(needsOnboarding(store), isTrue);
     await store.setUserProfile(displayName: 'Alex', relationship: 'Dad');
     await store.setBabyName('River');

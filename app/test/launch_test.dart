@@ -48,11 +48,6 @@ void main() {
       userId: 'user-1',
       email: 'parent@example.com',
     );
-    await store.setUserProfile(displayName: 'Parent', relationship: 'Dad');
-    await store.setBabyName('Bea');
-    await store.setBirthDate(DateTime(2026, 9, 1));
-    await store.markOnboardingComplete();
-
     await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();

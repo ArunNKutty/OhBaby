@@ -45,6 +45,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool _obscurePassword = true;
   bool _busy = false;
   String? _error;
+  bool _awaitingEmailVerification = false;
   late bool _signedInOnSetup;
   late Future<FirebaseAuthStatus> _firebase;
 
@@ -127,6 +128,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   Future<void> _completeWithBaby({bool optionalBaby = false}) async {
+    if (!store.signedIn) {
+      setState(() => _error = 'Verify your email and finish account setup before adding a baby.');
+      return;
+    }
     final babyName = _babyName.text.trim();
     if (!optionalBaby && babyName.isEmpty) {
       setState(() => _error = 'Enter a name.');
@@ -178,26 +183,83 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
       if (_showCredentials) {
-        final idToken = await signUpWithEmailPassword(status.web!, _email.text, _password.text);
-        await startSession(store, idToken);
-        _signedInOnSetup = true;
+        await signUpWithEmailPassword(status.web!, _email.text, _password.text);
+        setState(() {
+          _awaitingEmailVerification = true;
+          _busy = false;
+        });
+        return;
       }
       await SyncService(store).saveDisplayName(_parentName.text.trim());
       if (_relationship != null) await store.setUserProfile(relationship: _relationship);
       if (showsBabyStep(widget.kind)) {
-        setState(() {
-          _busy = false;
-          _step = 3;
-        });
+        setState(() => _step = 3);
         return;
       }
       await _completeInviteJoin();
     } on ApiException catch (e) {
+      if (e.message.contains('Verify your email')) {
+        setState(() => _awaitingEmailVerification = true);
+      }
       setState(() => _error = e.message);
     } catch (_) {
       setState(() => _error = 'Could not create your account. Please try again.');
     } finally {
       if (mounted && _busy) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _continueAfterEmailVerification() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final status = await _firebase;
+      if (!status.configured || status.web == null) {
+        throw ApiException('Sign-in is not set up on this server yet.');
+      }
+      final idToken = await firebaseIdTokenWhenVerified(status.web!);
+      await startSession(store, idToken);
+      _signedInOnSetup = true;
+      await SyncService(store).saveDisplayName(_parentName.text.trim());
+      if (_relationship != null) await store.setUserProfile(relationship: _relationship);
+      setState(() {
+        _awaitingEmailVerification = false;
+        if (showsBabyStep(widget.kind)) {
+          _step = 3;
+        }
+      });
+      if (!showsBabyStep(widget.kind)) {
+        await _completeInviteJoin();
+      }
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Could not confirm your email yet. Try again in a moment.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resendVerification() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final status = await _firebase;
+      if (!status.configured || status.web == null) {
+        throw ApiException('Sign-in is not set up on this server yet.');
+      }
+      await resendEmailVerification(status.web!);
+      setState(() => _error = 'We sent another verification email.');
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Could not resend the email. Try again later.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -220,9 +282,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       final profile = await store.api!.fetchProfile(store.accessToken!);
       await store.setUserProfile(displayName: profile['display_name'] as String? ?? '');
       _signedInOnSetup = true;
+      _awaitingEmailVerification = false;
       _parentName.text = store.userDisplayName.isNotEmpty ? store.userDisplayName : _initialName();
-      setState(() {});
+      if (showsBabyStep(widget.kind) && needsOnboarding(store)) {
+        setState(() => _step = 3);
+      } else {
+        setState(() {});
+      }
     } on ApiException catch (e) {
+      if (e.message.contains('Verify your email')) {
+        setState(() => _awaitingEmailVerification = true);
+      }
       setState(() => _error = e.message);
     } catch (_) {
       setState(() => _error = 'Sign in did not work. Check your details and try again.');
@@ -262,18 +332,20 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 child: switch (_step) {
                   0 => _WelcomeStep(text: text),
                   1 => _DayNightStep(text: text),
-                  2 => _SetupStep(
-                      name: _parentName,
-                      email: _email,
-                      password: _password,
-                      relationship: _relationship,
-                      onRelationship: (r) => setState(() => _relationship = r),
-                      showCredentials: _showCredentials,
-                      obscurePassword: _obscurePassword,
-                      onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
-                      onSignIn: _signInExisting,
-                      text: text,
-                    ),
+                  2 => _awaitingEmailVerification
+                      ? _VerifyEmailStep(email: _email.text.trim(), text: text, onResend: _resendVerification)
+                      : _SetupStep(
+                          name: _parentName,
+                          email: _email,
+                          password: _password,
+                          relationship: _relationship,
+                          onRelationship: (r) => setState(() => _relationship = r),
+                          showCredentials: _showCredentials,
+                          obscurePassword: _obscurePassword,
+                          onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
+                          onSignIn: _signInExisting,
+                          text: text,
+                        ),
                   _ => _BabyStep(
                       name: _babyName,
                       birthDate: _birthDate,
@@ -308,7 +380,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                         if (_step == 0 || _step == 1) {
                           setState(() => _step += 1);
                         } else if (_step == 2) {
-                          _submitSetup();
+                          if (_awaitingEmailVerification) {
+                            _continueAfterEmailVerification();
+                          } else {
+                            _submitSetup();
+                          }
                         } else if (_step == 3) {
                           _finish();
                         }
@@ -318,7 +394,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                     : _step == 0
                         ? 'Get started'
                         : _step == 2
-                            ? (_showCredentials ? 'Create account' : 'Continue')
+                            ? (_awaitingEmailVerification
+                                ? 'I\'ve verified my email'
+                                : (_showCredentials ? 'Create account' : 'Continue'))
                             : _step == 3
                                 ? 'Let\'s begin'
                                 : 'Continue'),
@@ -479,6 +557,39 @@ class _FeatureCard extends StatelessWidget {
           Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         ],
       ),
+    );
+  }
+}
+
+class _VerifyEmailStep extends StatelessWidget {
+  const _VerifyEmailStep({required this.email, required this.text, required this.onResend});
+
+  final String email;
+  final TextTheme text;
+  final Future<void> Function() onResend;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final address = email.isEmpty ? 'your inbox' : email;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Check your email', style: text.headlineMedium),
+        const SizedBox(height: 12),
+        Text(
+          'We sent a verification link to $address. Open it, then come back and tap '
+          '"I\'ve verified my email" to continue.',
+          style: TextStyle(color: c.muted, height: 1.45, fontSize: 16),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Your account stays inactive until you verify. You can add a baby after that.',
+          style: TextStyle(color: c.muted, height: 1.4, fontSize: 14),
+        ),
+        const SizedBox(height: 24),
+        TextButton(onPressed: onResend, child: const Text('Resend verification email')),
+      ],
     );
   }
 }

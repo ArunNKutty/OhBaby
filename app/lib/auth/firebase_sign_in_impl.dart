@@ -58,14 +58,54 @@ Future<void> deleteFirebaseAccount() async {
   await FirebaseAuth.instance.currentUser?.delete();
 }
 
-Future<String> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
+/// Creates the Firebase account and sends a verification email. Session exchange waits until verified.
+Future<void> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
   await _init(config);
-  final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email.trim(), password: password);
-  return _token(cred);
+  final cred =
+      await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email.trim(), password: password);
+  await cred.user?.sendEmailVerification();
 }
 
 Future<String> signInWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
   await _init(config);
   final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(email: email.trim(), password: password);
-  return _token(cred);
+  await cred.user?.reload();
+  final user = FirebaseAuth.instance.currentUser;
+  if (user != null && !user.emailVerified) {
+    await user.sendEmailVerification();
+    throw ApiException('Verify your email using the link we sent, then sign in again.');
+  }
+  return _verifiedToken(user);
+}
+
+/// Firebase ID token after the user has opened the verification link.
+Future<String> firebaseIdTokenWhenVerified(FirebaseWebConfig config) async {
+  await _init(config);
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) {
+    throw ApiException('Sign in or create your account first.');
+  }
+  await user.reload();
+  final fresh = FirebaseAuth.instance.currentUser;
+  if (fresh == null || !fresh.emailVerified) {
+    throw ApiException('Open the verification link in your email, then tap continue.');
+  }
+  return _verifiedToken(fresh);
+}
+
+Future<void> resendEmailVerification(FirebaseWebConfig config) async {
+  await _init(config);
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) {
+    throw ApiException('Sign in or create your account first.');
+  }
+  await user.sendEmailVerification();
+}
+
+Future<String> _verifiedToken(User? user) async {
+  final token = await user?.getIdToken();
+  if (token == null || token.isEmpty) {
+    throw ApiException('Sign-in did not return a token.');
+  }
+  return token;
 }

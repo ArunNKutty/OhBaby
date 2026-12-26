@@ -10,10 +10,18 @@ Future<void> signOutFirebase() async {}
 
 Future<void> deleteFirebaseAccount() async {}
 
-Future<String> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
-  throw ApiException('Email sign up runs in the browser.');
+Future<void> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
+  throw ApiException('Email sign up is not available on this platform.');
 }
 
 Future<String> signInWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
-  throw ApiException('Email sign in runs in the browser.');
+  throw ApiException('Email sign in is not available on this platform.');
+}
+
+Future<String> firebaseIdTokenWhenVerified(FirebaseWebConfig config) async {
+  throw ApiException('Email verification is not available on this platform.');
+}
+
+Future<void> resendEmailVerification(FirebaseWebConfig config) async {
+  throw ApiException('Email verification is not available on this platform.');
 }

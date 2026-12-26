@@ -16,6 +16,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+var errEmailUnverified = errors.New("email not verified")
+
 func (s *Server) firebaseStatus(w http.ResponseWriter, r *http.Request) {
 	missing := s.cfg.MissingFirebase()
 	if missing == nil {
@@ -26,8 +28,9 @@ func (s *Server) firebaseStatus(w http.ResponseWriter, r *http.Request) {
 		"missing":    missing,
 		"provider":   "google",
 		"setup": []string{
-			"In Firebase Console, open Authentication and enable the Google sign-in provider.",
+			"In Firebase Console, open Authentication and enable Google and Email/Password sign-in.",
 			"Under Authentication → Settings → Authorized domains, add localhost, 127.0.0.1, and the Railway web hostname (no scheme, no port).",
+			"Customize the email verification template if you like (Authentication → Templates).",
 			"Create a Web app in Project settings and copy its config into the environment variables listed here. These values are public in the browser; do not invent them.",
 		},
 	}
@@ -68,6 +71,10 @@ func (s *Server) firebaseExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	email, uid, err := verifyFirebaseIDToken(r.Context(), body.IDToken, s.cfg.FirebaseProjectID, s.cfg.FirebaseKeysURL)
 	if err != nil {
+		if errors.Is(err, errEmailUnverified) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "email_not_verified"})
+			return
+		}
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_id_token"})
 		return
 	}
@@ -113,8 +120,11 @@ func verifyFirebaseIDToken(ctx context.Context, raw, projectID, keysURL string) 
 	}
 	sub, _ := claims["sub"].(string)
 	emailVal, _ := claims["email"].(string)
-	if sub == "" || emailVal == "" || !claimVerified(claims["email_verified"]) {
-		return "", "", errors.New("unverified firebase identity")
+	if sub == "" || emailVal == "" {
+		return "", "", fmt.Errorf("verify: %w", errors.New("incomplete identity"))
+	}
+	if !claimVerified(claims["email_verified"]) {
+		return "", "", errEmailUnverified
 	}
 	return strings.ToLower(emailVal), sub, nil
 }

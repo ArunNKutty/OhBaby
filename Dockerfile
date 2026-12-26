@@ -43,9 +43,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=api-build /out/ohbaby /usr/local/bin/ohbaby
 COPY deploy/duckdb/quack.duckdb_extension.gz /tmp/quack.duckdb_extension.gz
 COPY deploy/duckdb/httpfs.duckdb_extension.gz /tmp/httpfs.duckdb_extension.gz
-RUN mkdir -p /opt/duckdb-extensions/v1.5.6/linux_amd64 \
-    && gzip -dc /tmp/quack.duckdb_extension.gz > /opt/duckdb-extensions/v1.5.6/linux_amd64/quack.duckdb_extension \
-    && gzip -dc /tmp/httpfs.duckdb_extension.gz > /opt/duckdb-extensions/v1.5.6/linux_amd64/httpfs.duckdb_extension \
+RUN mkdir -p /opt/duckdb-extensions/v2.0.1/linux_amd64 \
+    && gzip -dc /tmp/quack.duckdb_extension.gz > /opt/duckdb-extensions/v2.0.1/linux_amd64/quack.duckdb_extension \
+    && gzip -dc /tmp/httpfs.duckdb_extension.gz > /opt/duckdb-extensions/v2.0.1/linux_amd64/httpfs.duckdb_extension \
     && rm /tmp/quack.duckdb_extension.gz /tmp/httpfs.duckdb_extension.gz
 ENV OHBABY_ADDR=:47220
 ENV OHBABY_DB=/data/ohbaby.duckdb

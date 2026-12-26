@@ -24,5 +24,5 @@ mkdir -p "$HOME"
 db="${DUCKDB_PATH:-/workspace/ohbaby.duckdb}"
 
 tail -f /dev/null | /duckdb -unsigned -interactive -cmd \
-  "LOAD '/opt/httpfs.duckdb_extension'; LOAD '/opt/quack.duckdb_extension'; CALL quack_serve('quack:0.0.0.0:9494', token := '${token}', allow_other_hostname => true);" \
+  "LOAD '/opt/httpfs.duckdb_extension'; LOAD '/opt/quack.duckdb_extension'; CALL quack_serve('quack:0.0.0.0:9494', token := '${token}', allow_other_hostname => true, disable_ssl := true);" \
   "$db"

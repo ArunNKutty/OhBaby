@@ -31,7 +31,7 @@ func (l localDB) BeginTx(ctx context.Context, opts *sql.TxOptions) (transaction,
 	return l.DB.BeginTx(ctx, opts)
 }
 
-// remoteDB keeps a local DuckDB client only to speak Quack. ATTACH is broken in
+// remoteDB keeps a local DuckDB client only to speak Quack. ATTACH was broken in
 // DuckDB 1.5.6 (the catalog never registers), so statements go through quack_query.
 type remoteDB struct {
 	local *sql.DB

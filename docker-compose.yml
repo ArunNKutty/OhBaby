@@ -1,7 +1,7 @@
 services:
   # Official image from https://duckdb.org/docs/lts/operations_manual/duckdb_docker
-  # (docker run -v …:/workspace -w /workspace duckdb/duckdb). The published tag is
-  # current DuckDB (2.0.1 here), which includes the Quack server.
+  # (docker run -v …:/workspace -w /workspace duckdb/duckdb). The tag is pinned to
+  # 2.0.1, which includes the Quack server.
   duckdb:
     image: duckdb/duckdb:2.0.1
     entrypoint: ["/duckdb"]

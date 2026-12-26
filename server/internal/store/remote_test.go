@@ -1,8 +1,10 @@
 package store
 
 import (
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,5 +84,117 @@ func TestRemoteBabyData(t *testing.T) {
 	deleted, err := db.DeleteAppointment(ctx, user, baby, id, at.Add(time.Minute))
 	if err != nil || deleted.DeletedAt == nil {
 		t.Fatalf("delete appointment: %+v %v", deleted, err)
+	}
+}
+
+// A transaction goes to the Quack server as one script. A script that fails
+// half way must leave nothing behind, and the server must take the next one.
+func TestRemoteFailedTransaction(t *testing.T) {
+	uri := os.Getenv("OHBABY_TEST_QUACK")
+	if uri == "" {
+		t.Skip("OHBABY_TEST_QUACK is not set")
+	}
+	db, err := OpenRemote(uri, os.Getenv("DUCKDB_QUACK_TOKEN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	table := "tx_probe_" + fmt.Sprint(time.Now().UnixNano())
+	if _, err := db.db.ExecContext(ctx, `CREATE TABLE `+table+` (id INTEGER PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	defer db.db.ExecContext(ctx, `DROP TABLE `+table)
+	count := func() int {
+		var n int
+		if err := db.db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+	for i := 0; i < 20; i++ {
+		second := `INSERT INTO ` + table + ` VALUES (1)` // same key twice
+		if i%2 == 1 {
+			second = `INSERT INTO no_such_table VALUES (1)`
+		}
+		tx, err := db.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tx.ExecContext(ctx, `INSERT INTO `+table+` VALUES (1)`)
+		_, _ = tx.ExecContext(ctx, second)
+		if err := tx.Commit(); err == nil {
+			t.Fatalf("round %d: a failing transaction was committed", i)
+		}
+		if n := count(); n != 0 {
+			t.Fatalf("round %d: %d rows left by a failed transaction", i, n)
+		}
+	}
+	tx, _ := db.db.BeginTx(ctx, nil)
+	_, _ = tx.ExecContext(ctx, `INSERT INTO `+table+` VALUES (1)`)
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("good transaction after failed ones: %v", err)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("rows after a good transaction: %d", n)
+	}
+}
+
+// Two API instances save to the same baby at once. Each save must land, with
+// its own change number.
+func TestRemoteConcurrentChanges(t *testing.T) {
+	uri := os.Getenv("OHBABY_TEST_QUACK")
+	if uri == "" {
+		t.Skip("OHBABY_TEST_QUACK is not set")
+	}
+	stores := make([]*Store, 2)
+	for i := range stores {
+		db, err := OpenRemote(uri, os.Getenv("DUCKDB_QUACK_TOKEN"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		stores[i] = db
+	}
+	ctx := t.Context()
+	user, baby := uuid.NewString(), uuid.NewString()
+	if err := stores[0].CreateUser(ctx, user, user+"@example.com", user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stores[0].CreateBaby(ctx, user, baby, "Ada", nil); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 18, 19, 0, 0, 0, time.UTC)
+	const each = 15
+	var mu sync.Mutex
+	seen := map[int64]bool{}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(stores)*each)
+	for _, db := range stores {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				e, err := db.UpsertEntry(ctx, user, Entry{ID: uuid.NewString(), BabyID: baby, Type: "formula", StartUTC: at, EndUTC: at, AmountMl: 90, UpdatedAt: at}, nil)
+				if err != nil {
+					errs <- err
+					return
+				}
+				mu.Lock()
+				if seen[e.ChangeNo] {
+					errs <- fmt.Errorf("change number %d was given twice", e.ChangeNo)
+				}
+				seen[e.ChangeNo] = true
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if len(seen) != len(stores)*each {
+		t.Fatalf("%d changes saved, want %d", len(seen), len(stores)*each)
 	}
 }

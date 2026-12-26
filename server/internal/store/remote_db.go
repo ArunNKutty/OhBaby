@@ -31,8 +31,10 @@ func (l localDB) BeginTx(ctx context.Context, opts *sql.TxOptions) (transaction,
 	return l.DB.BeginTx(ctx, opts)
 }
 
-// remoteDB keeps a local DuckDB client only to speak Quack. ATTACH is broken in
-// DuckDB 1.5.6 (the catalog never registers), so statements go through quack_query.
+// remoteDB keeps a local DuckDB client only to speak Quack. ATTACH does not
+// pass bound parameters in DuckDB 2.0.1 ("Values were not provided for the following
+// parameters"; 1.5.6 never registered the catalog at all), so values are inlined by
+// bindSQL and statements go through quack_query.
 type remoteDB struct {
 	local *sql.DB
 	uri   string

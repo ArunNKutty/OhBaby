@@ -34,8 +34,8 @@ Feeding changes go through `FeedingRepository`. The app keeps a local drift data
 The container install is three services. The phone or browser keeps its own SQLite log (Drift). The shared database is a separate DuckDB server.
 
 - `web` is the Flutter release bundle behind nginx.
-- `duckdb` is the official `duckdb/duckdb` image ([Docker operations](https://duckdb.org/docs/lts/operations_manual/duckdb_docker)): the CLI runs with the database directory mounted at `/workspace`. It starts DuckDB's Quack server and stays open because the CLI is interactive. The file is `/workspace/ohbaby.duckdb` on the volume `ohbaby-data`. Several API processes can connect to this one server. Quack listens on port 9494 inside the container network and is not published on the host. The image tag on that page is current DuckDB (1.5.6), which is the release that includes Quack.
-- `api` does not open the database file. It sends SQL to the DuckDB server. The phone's SQLite log is unchanged. DuckDB 1.5.6's `ATTACH` does not register the remote catalog, so the API uses `quack_query` instead.
+- `duckdb` is the official `duckdb/duckdb` image ([Docker operations](https://duckdb.org/docs/lts/operations_manual/duckdb_docker)): the CLI runs with the database directory mounted at `/workspace`. It starts DuckDB's Quack server and stays open because the CLI is interactive. The file is `/workspace/ohbaby.duckdb` on the volume `ohbaby-data`. Several API processes can connect to this one server. Quack listens on port 9494 inside the container network and is not published on the host. This repo pins the tag `2.0.1`, a release that includes Quack.
+- `api` does not open the database file. It sends SQL to the DuckDB server. The phone's SQLite log is unchanged. `ATTACH` of the remote catalog does not pass bound parameters in DuckDB 2.0.1 (1.5.6 never registered it), so the API inlines values and uses `quack_query` instead.
 
 Set `DUCKDB_QUACK_TOKEN` in `.env` before you share the server. The development default is not safe to share.
 
@@ -81,6 +81,14 @@ API_UPSTREAM=api.railway.internal:47220
 Leave `PORT` unset. Railway sets it, and nginx listens on it. Only `web` should have a public domain. DuckDB stays on port 9494 inside the project.
 
 `.railway/railway.ts` describes the same three services, the volume, and those non-secret variables. After `railway login` and `railway link`, install the SDK with `npm install railway` and run `railway config apply`. Set the token, JWT secret, and Firebase values in the dashboard. They are not in the file.
+
+### Upgrading DuckDB
+
+The `duckdb` and `api` services must run the same DuckDB version. A 1.5.6 API cannot talk to a 2.0.1 server, or the other way round, so deploy both from the same commit. Until both are up, the API returns errors. The apps keep their own log and sync when it is back.
+
+Take a backup of the `ohbaby-data` volume first (Railway: the volume's **Backups** tab). A database file created by 1.5.6 keeps its storage format when 2.0.1 writes to it, so 1.5.6 can still open it if you roll back. A file that 2.0.1 creates new cannot be opened by 1.5.6.
+
+When you change the version, change it in each of these: `server/go.mod`, the image tag in `docker-compose.yml` and `deploy/railway/duckdb.Dockerfile`, the extension folder in `Dockerfile` and `scripts/test-remote-db.sh`, and the two files in `deploy/duckdb/` (from `http://extensions.duckdb.org/vX.Y.Z/linux_amd64/NAME.duckdb_extension.gz`).
 
 ## Run it here
 
@@ -143,6 +151,7 @@ On an iPhone, an installed web app does not share storage with the Safari tab. S
 cd server && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test ./...
 cd app && flutter analyze && flutter test
 flutter test --platform chrome test/invite_navigation_browser.dart
+sh scripts/test-remote-db.sh   # store tests against a real DuckDB server, needs Docker on amd64
 ```
 
 ## Still open

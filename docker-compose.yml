@@ -1,15 +1,15 @@
 services:
   # Official image from https://duckdb.org/docs/lts/operations_manual/duckdb_docker
-  # (docker run -v …:/workspace -w /workspace duckdb/duckdb). The published tag is
-  # current DuckDB (1.5.6 here), which includes the Quack server.
+  # (docker run -v …:/workspace -w /workspace duckdb/duckdb). The tag is pinned to
+  # 2.0.1, which includes the Quack server.
   duckdb:
-    image: duckdb/duckdb:1.5.6
+    image: duckdb/duckdb:2.0.1
     entrypoint: ["/duckdb"]
     command:
       - -unsigned
       - -interactive
       - -cmd
-      - INSTALL quack; LOAD quack; CALL quack_serve('quack:0.0.0.0:9494', token := '${DUCKDB_QUACK_TOKEN:-dev-only-not-for-production}', allow_other_hostname => true);
+      - INSTALL quack; LOAD quack; CALL quack_serve('quack:0.0.0.0:9494', token := '${DUCKDB_QUACK_TOKEN:-dev-only-not-for-production}', allow_other_hostname => true, disable_ssl := true);
       - /workspace/ohbaby.duckdb
     stdin_open: true
     working_dir: /workspace

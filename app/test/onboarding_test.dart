@@ -1,4 +1,3 @@
-import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/onboarding/onboarding.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:flutter_test/flutter_test.dart';

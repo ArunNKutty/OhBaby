@@ -45,7 +45,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool _obscurePassword = true;
   bool _busy = false;
   String? _error;
-  bool _signedInOnSetup = widget.store.signedIn;
+  late bool _signedInOnSetup;
   late Future<FirebaseAuthStatus> _firebase;
 
   FeedingStore get store => widget.store;
@@ -60,6 +60,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   @override
   void initState() {
     super.initState();
+    _signedInOnSetup = store.signedIn;
     _firebase = store.api!.firebaseStatus();
     if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
       _step = 2;

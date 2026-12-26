@@ -15,13 +15,23 @@ class TestClock {
   void advance(Duration d) => now = now.add(d);
 }
 
-Future<FeedingStore> newStore({TestClock? clock, bool signedIn = true}) async {
+Future<FeedingStore> newStore({
+  TestClock? clock,
+  bool signedIn = true,
+  bool onboardingComplete = true,
+}) async {
   final store = FeedingStore();
   final c = clock ?? TestClock();
   store.now = () => c.now;
   await store.load();
   if (signedIn) {
     await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
+    if (onboardingComplete) {
+      await store.setUserProfile(displayName: 'Parent', relationship: 'Dad');
+      final babyId = store.babyId.isNotEmpty ? store.babyId : store.newId();
+      await store.adoptBaby(babyId, 'Bea', birthDate: '2026-09-01');
+      await store.markOnboardingComplete();
+    }
   }
   return store;
 }

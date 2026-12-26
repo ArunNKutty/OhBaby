@@ -40,6 +40,24 @@ class SyncService {
   /// Joins the family, and then this phone shows its baby: the same sync that
   /// runs every minute makes the switch, here and now. Returns whether it did;
   /// without a connection it happens at the next sync.
+  Future<void> saveDisplayName(String displayName) async {
+    final token = store.accessToken;
+    final api = store.api;
+    if (token == null || api == null) return;
+    await api.updateProfile(token, displayName: displayName);
+    await store.setUserProfile(displayName: displayName);
+  }
+
+  /// Writes the relationship for the current baby. The baby must already exist on the server.
+  Future<void> saveMembershipRelationship(String relationship) async {
+    final token = store.accessToken;
+    final api = store.api;
+    final babyId = store.babyId;
+    if (token == null || api == null || babyId.isEmpty) return;
+    await api.updateProfile(token, relationship: relationship, babyId: babyId);
+    await store.setUserProfile(relationship: relationship);
+  }
+
   Future<bool> acceptInvite(String code) async {
     await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
     // A sync that is running may not know about the new member yet.
@@ -180,6 +198,7 @@ class SyncService {
             'id': store.babyId,
             'name': store.babyName,
             if (store.birthDate != null) 'birth_date': _isoDate(store.birthDate!),
+            if (store.membershipRelationship.isNotEmpty) 'relationship': store.membershipRelationship,
           });
           await store.markBabySynced();
         } else if (onServer && store.babyDirty) {
@@ -213,6 +232,7 @@ class SyncService {
         'id': store.babyId,
         'name': store.babyName,
         if (store.birthDate != null) 'birth_date': _isoDate(store.birthDate!),
+        if (store.membershipRelationship.isNotEmpty) 'relationship': store.membershipRelationship,
       });
       await store.markBabySynced();
       return;

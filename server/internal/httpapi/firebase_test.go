@@ -101,4 +101,29 @@ func TestFirebaseExchangeVerifiesIDToken(t *testing.T) {
 	if rr.Code != http.StatusUnauthorized {
 		t.Fatalf("bad token: %d %s", rr.Code, rr.Body.String())
 	}
+
+	unverified := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss":            "https://securetoken.google.com/demo-project",
+		"aud":            "demo-project",
+		"sub":            "firebase-uid-2",
+		"email":          "new@example.com",
+		"email_verified": false,
+		"iat":            time.Now().Add(-time.Minute).Unix(),
+		"exp":            time.Now().Add(time.Hour).Unix(),
+	})
+	unverified.Header["kid"] = kid
+	unsigned, err := unverified.SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/firebase/exchange", strings.NewReader(`{"id_token":"`+unsigned+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	srv.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("unverified email: %d %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), "email_not_verified") {
+		t.Fatalf("expected email_not_verified: %s", rr.Body.String())
+	}
 }

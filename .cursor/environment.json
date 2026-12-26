@@ -1,0 +1,6 @@
+{
+  "platform": "macos",
+  "baseInstall": "set -e\ncurl -fsSL -o /tmp/flutter.zip https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.47.6-stable.zip\nunzip -q -o /tmp/flutter.zip -d \"$HOME\"\nrm /tmp/flutter.zip\ngit config --global --add safe.directory \"$HOME/flutter\"\n\"$HOME/flutter/bin/flutter\" config --no-analytics\n\"$HOME/flutter/bin/flutter\" precache --ios",
+  "install": "export PATH=\"$HOME/flutter/bin:$PATH\"\n[ ! -d '/agent/repos/OhBaby' ] || cd '/agent/repos/OhBaby' || exit $?\ncd app\nflutter pub get",
+  "start": "export PATH=\"$HOME/flutter/bin:$PATH\""
+}

@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
-import 'package:baby_feed_tracker/screens/login_screen.dart';
+import 'helpers.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
+import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/screens/splash_screen.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
@@ -30,30 +31,22 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 2900));
     expect(find.byType(SplashScreen), findsOneWidget);
-    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.byType(OnboardingFlow), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(OnboardingFlow), findsOneWidget);
     expect(find.byType(MainShell), findsNothing);
-    expect(find.textContaining('not set up'), findsOneWidget);
+    expect(find.text('Get started'), findsOneWidget);
   });
 
   testWidgets('splash goes to the log when a session is saved', (tester) async {
-    final store = FeedingStore();
-    await store.load();
-    await store.rememberSession(
-      accessToken: 'a',
-      refreshToken: 'r',
-      userId: 'user-1',
-      email: 'parent@example.com',
-    );
-
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
-    await tester.pump(const Duration(seconds: 3));
+    final store = await newStore();
+    store.api = firebaseOff();
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
     await tester.pumpAndSettle();
     expect(find.byType(MainShell), findsOneWidget);
-    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.byType(OnboardingFlow), findsNothing);
   });
 
   testWidgets('splash waits for on-device storage before choosing', (tester) async {
@@ -68,7 +61,7 @@ void main() {
     store.storageReady = true;
     store.setSyncResult();
     await tester.pumpAndSettle();
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(OnboardingFlow), findsOneWidget);
   });
 
   test('signing in on a new device loads the account’s existing baby', () async {

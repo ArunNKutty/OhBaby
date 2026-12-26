@@ -138,6 +138,29 @@ class ApiClient {
     await _send(req, ok: const {200, 204});
   }
 
+  Future<Map<String, dynamic>> fetchProfile(String accessToken) async {
+    final req = http.Request('GET', uri('/v1/me'));
+    req.headers['Authorization'] = 'Bearer $accessToken';
+    final res = await _send(req);
+    return _json(res);
+  }
+
+  Future<Map<String, dynamic>> updateProfile(
+    String accessToken, {
+    String? displayName,
+    String? relationship,
+    String? babyId,
+  }) async {
+    final body = <String, dynamic>{};
+    if (displayName != null) body['display_name'] = displayName;
+    if (relationship != null) body['relationship'] = relationship;
+    if (babyId != null) body['baby_id'] = babyId;
+    final req = _jsonRequest('PATCH', uri('/v1/me'), body);
+    req.headers['Authorization'] = 'Bearer $accessToken';
+    final res = await _send(req);
+    return _json(res);
+  }
+
   Future<http.Response> send(http.Request request, {Set<int> ok = const {200}}) {
     return _send(request, ok: ok);
   }

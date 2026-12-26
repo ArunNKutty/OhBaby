@@ -10,7 +10,9 @@ import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card.dart';
+import '../onboarding/onboarding.dart';
 import 'login_screen.dart';
+import 'onboarding_flow.dart';
 import 'passport_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -152,7 +154,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _toLogin() {
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => LoginScreen(store: store)),
+      MaterialPageRoute<void>(
+        builder: (_) => OnboardingFlow(store: store, kind: resolveOnboardingKind(store, signedIn: false)),
+      ),
       (_) => false,
     );
   }

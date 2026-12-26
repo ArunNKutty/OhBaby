@@ -4,7 +4,7 @@ import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/live_timer.dart';
-import 'package:baby_feed_tracker/screens/login_screen.dart';
+import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
 import 'package:flutter/material.dart';
@@ -218,7 +218,7 @@ void main() {
     expect(find.text('Log out?'), findsOneWidget);
     await tester.tap(find.text('Log out').last);
     await tester.pumpAndSettle();
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(OnboardingFlow), findsOneWidget);
     expect(store.signedIn, isFalse);
   });
 

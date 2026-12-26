@@ -10,7 +10,9 @@ import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
+import '../onboarding/onboarding.dart';
 import 'main_shell.dart';
+import 'onboarding_flow.dart';
 
 Future<bool> recoverSession(BuildContext context, FeedingStore store, SessionRecovery recovery, {bool returning = false}) async {
   final restored = await Navigator.of(context).push<bool>(
@@ -85,9 +87,10 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.pop(context, true);
       return;
     }
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => MainShell(store: store)),
-    );
+    final home = needsOnboarding(store)
+        ? OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2)
+        : MainShell(store: store);
+    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => home));
   }
 
   void _reload() {

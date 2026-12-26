@@ -46,8 +46,14 @@ class MergingServer {
         httpClient: MockClient((req) async {
           http.Response ok(Object data) => http.Response(jsonEncode(data), 200);
           final path = req.url.path;
+          if (path == '/v1/me') {
+            return ok({'id': 'user-1', 'email': 'parent@example.com', 'display_name': 'Parent'});
+          }
+          if (path == '/v1/babies' && req.method == 'POST') {
+            return ok({'id': store.babyId, 'name': store.babyName, 'role': 'owner'});
+          }
           if (path == '/v1/babies') {
-            return ok({'babies': [{'id': store.babyId, 'name': 'My baby', 'role': 'owner'}]});
+            return ok({'babies': [{'id': store.babyId, 'name': store.babyName, 'role': 'owner'}]});
           }
           if (path.endsWith('/entries')) {
             return ok({'entries': since(req, 'type'), 'sync_token': changes});

@@ -77,8 +77,14 @@ class _FakeServer {
         base: 'http://api.test',
         httpClient: MockClient((req) async {
           final path = req.url.path;
+          if (path == '/v1/me') {
+            return http.Response(jsonEncode({'id': 'user-1', 'email': 'parent@example.com', 'display_name': 'Parent'}), 200);
+          }
+          if (path == '/v1/babies' && req.method == 'POST') {
+            return http.Response(jsonEncode({'id': store.babyId, 'name': store.babyName, 'role': 'owner'}), 200);
+          }
           if (path == '/v1/babies') {
-            return http.Response(jsonEncode({'babies': [{'id': store.babyId, 'name': 'My baby', 'birth_date': null}]}), 200);
+            return http.Response(jsonEncode({'babies': [{'id': store.babyId, 'name': store.babyName, 'role': 'owner'}]}), 200);
           }
           if (path.endsWith('/entries')) return http.Response(jsonEncode({'entries': [], 'sync_token': 0}), 200);
           requests.add('${req.method} ${path.split('/').last}${req.url.hasQuery ? '?${req.url.query}' : ''}');
@@ -159,7 +165,7 @@ void main() {
       await store.saveAppointment(visit('a', DateTime(2026, 10, 16, 10, 30)));
       await pumpApp(tester, store);
       expect(find.text('2-month check-up  in 3 days, Fri 16 Oct · 10:30', findRichText: true), findsOneWidget);
-      expect(tester.getTopLeft(banner()).dy, greaterThan(tester.getBottomLeft(find.text('My baby')).dy));
+      expect(tester.getTopLeft(banner()).dy, greaterThan(tester.getBottomLeft(find.text('Bea')).dy));
       expect(tester.getBottomLeft(banner()).dy, lessThan(tester.getTopLeft(find.text('QUICK ADD')).dy));
 
       await tester.tap(banner());
@@ -288,6 +294,9 @@ void main() {
       final store = FeedingStore(repository: repo)..now = () => testNow;
       await store.load();
       await store.rememberSession(accessToken: 'a', refreshToken: 'r', userId: 'u', email: 'parent@example.com');
+      await store.setUserProfile(displayName: 'Parent', relationship: 'Dad');
+      await store.adoptBaby(store.newId(), 'Bea', birthDate: '2026-09-01');
+      await store.markOnboardingComplete();
       await openCalendar(tester, store);
       await tester.tap(find.text('Add appointment'));
       await tester.pumpAndSettle();

@@ -169,7 +169,7 @@ void main() {
     }));
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
     await tester.pumpAndSettle();
-    expect(find.text('My baby'), findsOneWidget);
+    expect(find.text('Bea'), findsOneWidget);
     handleHashChange(Uri.parse('https://example.org/#/j/$code'));
     await tester.pumpAndSettle();
     expect(find.text('Join a family?'), findsOneWidget);

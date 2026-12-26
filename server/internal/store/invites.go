@@ -113,8 +113,8 @@ func (s *Store) AcceptInvite(ctx context.Context, user, code string) (Baby, erro
 	// Reopening the link on the same account is safe, including after a lost
 	// response: the membership is added again only if it is missing.
 	err = s.exec(ctx, `
-		INSERT INTO memberships (user_id, baby_id, role, can_edit)
-		SELECT accepted_by, baby_id, 'partner', can_edit FROM family_invites
+		INSERT INTO memberships (user_id, baby_id, role, can_edit, relationship)
+		SELECT accepted_by, baby_id, 'partner', can_edit, relationship FROM family_invites
 		WHERE accepted_by = ? AND code = ?
 		ON CONFLICT DO NOTHING`, user, code)
 	if err != nil {

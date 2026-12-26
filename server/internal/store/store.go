@@ -82,10 +82,11 @@ type Baby struct {
 }
 
 type User struct {
-	ID        string
-	Email     string
-	GoogleSub string
-	CreatedAt time.Time
+	ID          string
+	Email       string
+	DisplayName string
+	GoogleSub   string
+	CreatedAt   time.Time
 }
 
 type Event struct {
@@ -211,6 +212,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		{4, "migrations/004_team_members.sql"},
 		{5, "migrations/005_shared_data.sql"},
 		{6, "migrations/006_change_order.sql"},
+		{7, "migrations/007_parent_profiles.sql"},
+		{8, "migrations/008_backfill_parent_profiles.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {
@@ -390,13 +393,32 @@ func (s *Store) UpsertGoogleUser(ctx context.Context, id, email, googleSub strin
 func (s *Store) GetUser(ctx context.Context, id string) (User, error) {
 	var u User
 	var idCol dbID
-	err := s.db.QueryRowContext(ctx, `SELECT id, email, coalesce(google_sub, ''), created_at FROM users WHERE id = ? AND deleted_at IS NULL`, id).
-		Scan(&idCol, &u.Email, &u.GoogleSub, &u.CreatedAt)
+	err := s.db.QueryRowContext(ctx, `SELECT id, email, coalesce(display_name, ''), coalesce(google_sub, ''), created_at FROM users WHERE id = ? AND deleted_at IS NULL`, id).
+		Scan(&idCol, &u.Email, &u.DisplayName, &u.GoogleSub, &u.CreatedAt)
 	u.ID = string(idCol)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	return u, err
+}
+
+func (s *Store) UpdateUserDisplayName(ctx context.Context, userID, displayName string) error {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" || len(displayName) > 80 {
+		return errors.New("invalid display_name")
+	}
+	return s.exec(ctx, `UPDATE users SET display_name = ? WHERE id = ? AND deleted_at IS NULL`, displayName, userID)
+}
+
+func (s *Store) UpdateMembershipRelationship(ctx context.Context, userID, babyID, relationship string) error {
+	relationship = strings.TrimSpace(relationship)
+	if relationship == "" || len(relationship) > 40 {
+		return errors.New("invalid relationship")
+	}
+	if err := s.access(ctx, userID, babyID, false); err != nil {
+		return err
+	}
+	return s.exec(ctx, `UPDATE memberships SET relationship = ? WHERE user_id = ? AND baby_id = ?`, relationship, userID, babyID)
 }
 
 func (s *Store) SaveRefreshToken(ctx context.Context, id, userID, hash string, expires time.Time) error {

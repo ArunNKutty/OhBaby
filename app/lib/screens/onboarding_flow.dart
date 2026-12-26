@@ -61,7 +61,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   void initState() {
     super.initState();
     _signedInOnSetup = store.signedIn;
-    _firebase = store.api!.firebaseStatus();
+    _firebase = store.api?.firebaseStatus() ??
+        Future.value(const FirebaseAuthStatus(configured: false, missing: [], setup: []));
     if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
       _step = 2;
     }
@@ -268,7 +269,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                       relationship: _relationship,
                       onRelationship: (r) => setState(() => _relationship = r),
                       showCredentials: _showCredentials,
-                      signedIn: _signedInOnSetup,
                       obscurePassword: _obscurePassword,
                       onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
                       onSignIn: _signInExisting,
@@ -491,7 +491,6 @@ class _SetupStep extends StatelessWidget {
     required this.relationship,
     required this.onRelationship,
     required this.showCredentials,
-    required this.signedIn,
     required this.obscurePassword,
     required this.onTogglePassword,
     required this.onSignIn,
@@ -504,7 +503,6 @@ class _SetupStep extends StatelessWidget {
   final String? relationship;
   final ValueChanged<String> onRelationship;
   final bool showCredentials;
-  final bool signedIn;
   final bool obscurePassword;
   final VoidCallback onTogglePassword;
   final Future<void> Function() onSignIn;

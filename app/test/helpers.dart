@@ -28,8 +28,8 @@ Future<FeedingStore> newStore({
     await store.rememberSession(accessToken: 'access', refreshToken: 'refresh', userId: 'user-1', email: 'parent@example.com');
     if (onboardingComplete) {
       await store.setUserProfile(displayName: 'Parent', relationship: 'Dad');
-      await store.setBabyName('Bea');
-      await store.setBirthDate(DateTime(2026, 9, 1));
+      final babyId = store.babyId.isNotEmpty ? store.babyId : store.newId();
+      await store.adoptBaby(babyId, 'Bea', birthDate: '2026-09-01');
       await store.markOnboardingComplete();
     }
   }

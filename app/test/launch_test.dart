@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
+import 'helpers.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/screens/splash_screen.dart';
@@ -40,16 +41,9 @@ void main() {
   });
 
   testWidgets('splash goes to the log when a session is saved', (tester) async {
-    final store = FeedingStore();
-    await store.load();
-    await store.rememberSession(
-      accessToken: 'a',
-      refreshToken: 'r',
-      userId: 'user-1',
-      email: 'parent@example.com',
-    );
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
-    await tester.pump(const Duration(seconds: 3));
+    final store = await newStore();
+    store.api = firebaseOff();
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
     await tester.pumpAndSettle();
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.byType(OnboardingFlow), findsNothing);

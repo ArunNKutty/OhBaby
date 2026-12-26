@@ -34,6 +34,8 @@ class RecoveryServer {
   Future<http.Response> respond(http.Request request) async {
     http.Response ok(Object data) => http.Response(jsonEncode(data), 200);
     switch (request.url.path) {
+      case '/v1/me':
+        return ok({'id': account, 'email': 'parent@example.com', 'display_name': 'Parent'});
       case '/v1/auth/firebase/status':
         return ok({'configured': true, 'web': {}});
       case '/v1/auth/firebase/exchange':

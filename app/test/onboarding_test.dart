@@ -1,5 +1,6 @@
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/onboarding/onboarding.dart';
+import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
@@ -7,6 +8,9 @@ import 'helpers.dart';
 void main() {
   test('invite links start on the invite onboarding path', () async {
     final store = await newStore(signedIn: false);
+    saveInvite('https://app.example/#/j/ABCD1234');
+    expect(resolveOnboardingKind(store, signedIn: false), OnboardingKind.inviteNewUser);
+    saveInvite(null);
     expect(resolveOnboardingKind(store, signedIn: false), OnboardingKind.ownerNewUser);
     expect(showsBabyStep(OnboardingKind.inviteNewUser), isFalse);
     expect(onboardingStepCount(OnboardingKind.ownerNewUser), 4);

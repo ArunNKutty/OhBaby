@@ -80,12 +80,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool get _showCredentials => !_signedInOnSetup && widget.kind != OnboardingKind.returningUser;
 
   void _back() {
-    if (_step == 0) {
-      if (store.signedIn) {
-        Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
-      }
-      return;
-    }
+    if (_step == 0) return;
     setState(() => _step -= 1);
   }
 
@@ -107,11 +102,15 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      await _persistProfile();
+      final sync = SyncService(store);
+      await sync.saveDisplayName(_parentName.text.trim());
       final code = inviteCode(pendingInvite ?? takeInvite() ?? '');
       if (code != null) {
-        await SyncService(store).acceptInvite(code);
+        await sync.acceptInvite(code);
         takeInvite();
+      }
+      if (_relationship != null) {
+        await sync.saveMembershipRelationship(_relationship!);
       }
       await store.markOnboardingComplete();
       if (!mounted) return;
@@ -125,9 +124,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     }
   }
 
-  Future<void> _completeWithBaby() async {
+  Future<void> _completeWithBaby({bool optionalBaby = false}) async {
     final babyName = _babyName.text.trim();
-    if (babyName.isEmpty) {
+    if (!optionalBaby && babyName.isEmpty) {
       setState(() => _error = 'Enter a name.');
       return;
     }
@@ -136,11 +135,13 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      await store.setBabyName(babyName);
+      final sync = SyncService(store);
+      if (babyName.isNotEmpty) await store.setBabyName(babyName);
       if (_birthDate != null) await store.setBirthDate(_birthDate!);
       if (_relationship != null) await store.setUserProfile(relationship: _relationship);
-      await SyncService(store).saveParentProfile(_parentName.text.trim(), _relationship ?? 'Parent');
+      await sync.saveDisplayName(_parentName.text.trim());
       await store.performSync?.call();
+      await sync.saveMembershipRelationship(_relationship ?? 'Parent');
       await store.markOnboardingComplete();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
@@ -151,11 +152,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _persistProfile() async {
-    await store.setUserProfile(displayName: _parentName.text.trim(), relationship: _relationship);
-    await SyncService(store).saveParentProfile(_parentName.text.trim(), _relationship ?? 'Parent');
   }
 
   Future<void> _submitSetup() async {
@@ -184,7 +180,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         await startSession(store, idToken);
         _signedInOnSetup = true;
       }
-      await _persistProfile();
+      await SyncService(store).saveDisplayName(_parentName.text.trim());
+      if (_relationship != null) await store.setUserProfile(relationship: _relationship);
       if (showsBabyStep(widget.kind)) {
         setState(() {
           _busy = false;
@@ -290,6 +287,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                         );
                         if (picked != null) setState(() => _birthDate = picked);
                       },
+                      onSkipLater: () => _completeWithBaby(optionalBaby: true),
                       text: text,
                     ),
                 },
@@ -580,12 +578,14 @@ class _BabyStep extends StatelessWidget {
     required this.name,
     required this.birthDate,
     required this.onPickDate,
+    required this.onSkipLater,
     required this.text,
   });
 
   final TextEditingController name;
   final DateTime? birthDate;
   final VoidCallback onPickDate;
+  final VoidCallback onSkipLater;
   final TextTheme text;
 
   @override
@@ -626,7 +626,7 @@ class _BabyStep extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         TextButton(
-          onPressed: () => name.text = '',
+          onPressed: onSkipLater,
           child: const Text('I\'ll add these later'),
         ),
       ],

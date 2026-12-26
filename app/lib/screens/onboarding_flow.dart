@@ -324,9 +324,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   Future<void> _openHomeAfterAuth() async {
     await store.performSync?.call();
     if (!mounted) return;
-    // An invited parent still has the invite to accept.
-    final hasBaby = widget.kind != OnboardingKind.inviteNewUser && hasExistingBaby(store);
-    if (hasBaby || !needsOnboarding(store)) {
+    // A failed sync looks like an empty account: show the error so they can retry.
+    if (widget.kind != OnboardingKind.inviteNewUser && !hasExistingBaby(store) && store.syncError != null) {
+      throw ApiException(store.syncError!);
+    }
+    if (!needsOnboarding(store)) {
       if (!store.onboardingComplete) await store.markOnboardingComplete();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));

@@ -1,0 +1,5 @@
+{
+  "platform": "macos",
+  "install": "[ ! -d '/agent/repos/OhBaby' ] || cd '/agent/repos/OhBaby' || exit $?\ncd app\nflutter pub get\nflutter precache --ios",
+  "start": ""
+}

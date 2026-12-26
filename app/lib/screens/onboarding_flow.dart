@@ -67,6 +67,26 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
       _step = 2;
     }
+    unawaited(_finishGoogleRedirectIfNeeded());
+  }
+
+  Future<void> _finishGoogleRedirectIfNeeded() async {
+    final status = await _firebase;
+    if (!status.configured || status.web == null || store.signedIn) return;
+    if (displayMode() != 'standalone') return;
+    if (!mounted) return;
+    setState(() => _busy = true);
+    try {
+      if (await completeRedirectSignIn(store, status)) {
+        await _afterGoogleSignIn();
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Google sign-in did not finish. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -263,6 +283,61 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     }
   }
 
+  Future<void> _afterGoogleSignIn() async {
+    _signedInOnSetup = true;
+    _awaitingEmailVerification = false;
+    try {
+      final profile = await store.api!.fetchProfile(store.accessToken!);
+      final dn = profile['display_name'] as String? ?? '';
+      if (dn.isNotEmpty) _parentName.text = dn;
+    } catch (_) {}
+    if (_parentName.text.trim().isEmpty) {
+      final mail = store.userEmail;
+      if (mail != null && mail.contains('@')) _parentName.text = mail.split('@').first;
+    }
+    final name = _parentName.text.trim();
+    if (name.isNotEmpty) await SyncService(store).saveDisplayName(name);
+    if (_relationship != null) await store.setUserProfile(relationship: _relationship);
+    if (name.isNotEmpty && _relationship != null) {
+      if (showsBabyStep(widget.kind)) {
+        setState(() => _step = 3);
+        return;
+      }
+      await _completeInviteJoin();
+    } else {
+      setState(() => _step = 2);
+    }
+  }
+
+  Future<void> _continueWithGoogle() async {
+    final name = _parentName.text.trim();
+    if (name.isEmpty || _relationship == null) {
+      setState(() => _error = 'Enter your name and how you are related to the baby.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final status = await _firebase;
+      if (!status.configured || status.web == null) {
+        throw ApiException('Sign-in is not set up on this server yet.');
+      }
+      if (!await signInWithGoogle(store, status)) {
+        setState(() => _busy = false);
+        return;
+      }
+      await _afterGoogleSignIn();
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Google sign-in did not finish. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _signInExisting() async {
     if (_email.text.trim().isEmpty || _password.text.isEmpty) {
       setState(() => _error = 'Enter your email and password.');
@@ -344,6 +419,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                           obscurePassword: _obscurePassword,
                           onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
                           onSignIn: _signInExisting,
+                          onGoogle: _continueWithGoogle,
+                          googleBusy: _busy,
                           text: text,
                         ),
                   _ => _BabyStep(
@@ -605,6 +682,8 @@ class _SetupStep extends StatelessWidget {
     required this.obscurePassword,
     required this.onTogglePassword,
     required this.onSignIn,
+    required this.onGoogle,
+    required this.googleBusy,
     required this.text,
   });
 
@@ -617,6 +696,8 @@ class _SetupStep extends StatelessWidget {
   final bool obscurePassword;
   final VoidCallback onTogglePassword;
   final Future<void> Function() onSignIn;
+  final Future<void> Function() onGoogle;
+  final bool googleBusy;
   final TextTheme text;
 
   @override
@@ -653,7 +734,27 @@ class _SetupStep extends StatelessWidget {
           ],
         ),
         if (showCredentials) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            onPressed: googleBusy ? null : onGoogle,
+            icon: googleBusy
+                ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.login),
+            label: const Text('Continue with Google'),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Row(
+              children: [
+                Expanded(child: Divider(color: c.divider)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text('or', style: TextStyle(color: c.muted)),
+                ),
+                Expanded(child: Divider(color: c.divider)),
+              ],
+            ),
+          ),
           TextField(
             controller: email,
             keyboardType: TextInputType.emailAddress,

@@ -48,6 +48,9 @@ bool hasExistingBaby(FeedingStore store) =>
     store.entries.isNotEmpty ||
     store.appointments.isNotEmpty;
 
+/// The sync failed and nothing is here, so the account may or may not have a baby.
+bool syncLeftAccountUnknown(FeedingStore store) => store.syncError != null && !hasExistingBaby(store);
+
 bool showsBabyStep(OnboardingKind kind) => kind != OnboardingKind.inviteNewUser;
 
 int onboardingStepCount(OnboardingKind kind) => showsBabyStep(kind) ? 4 : 3;

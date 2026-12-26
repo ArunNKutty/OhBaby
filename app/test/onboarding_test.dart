@@ -49,4 +49,13 @@ void main() {
     await member.setBabyAccess(team: true, canEdit: true);
     expect(needsOnboarding(member), isFalse);
   });
+
+  test('a failed sync on an empty phone is not taken as an empty account', () async {
+    final store = await newStore(onboardingComplete: false);
+    expect(syncLeftAccountUnknown(store), isFalse);
+    store.setSyncResult(error: 'offline');
+    expect(syncLeftAccountUnknown(store), isTrue);
+    await store.adoptBaby('baby-1', 'River');
+    expect(syncLeftAccountUnknown(store), isFalse);
+  });
 }

@@ -326,6 +326,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (!mounted) return;
     if (!needsOnboarding(store)) {
       if (!store.onboardingComplete) await store.markOnboardingComplete();
+      if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
       return;
     }

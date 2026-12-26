@@ -294,6 +294,9 @@ void main() {
       final store = FeedingStore(repository: repo)..now = () => testNow;
       await store.load();
       await store.rememberSession(accessToken: 'a', refreshToken: 'r', userId: 'u', email: 'parent@example.com');
+      await store.setUserProfile(displayName: 'Parent', relationship: 'Dad');
+      await store.adoptBaby(store.newId(), 'Bea', birthDate: '2026-09-01');
+      await store.markOnboardingComplete();
       await openCalendar(tester, store);
       await tester.tap(find.text('Add appointment'));
       await tester.pumpAndSettle();

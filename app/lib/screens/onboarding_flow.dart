@@ -46,6 +46,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool _busy = false;
   String? _error;
   bool _awaitingEmailVerification = false;
+  bool _credentialSignInMode = false;
   late bool _signedInOnSetup;
   late Future<FirebaseAuthStatus> _firebase;
 
@@ -78,7 +79,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     setState(() => _busy = true);
     try {
       if (await completeRedirectSignIn(store, status)) {
-        await _afterGoogleSignIn();
+        if (_parentName.text.trim().isNotEmpty && _relationship != null) {
+          await _afterGoogleSignIn();
+        } else {
+          await _openHomeAfterAuth();
+        }
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -104,6 +109,13 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   void _back() {
     if (_step == 0) return;
+    if (_step == 2 && _credentialSignInMode) {
+      setState(() {
+        _credentialSignInMode = false;
+        _error = null;
+      });
+      return;
+    }
     setState(() => _step -= 1);
   }
 
@@ -309,11 +321,31 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     }
   }
 
-  Future<void> _continueWithGoogle() async {
-    final name = _parentName.text.trim();
-    if (name.isEmpty || _relationship == null) {
-      setState(() => _error = 'Enter your name and how you are related to the baby.');
+  Future<void> _openHomeAfterAuth() async {
+    await store.performSync?.call();
+    if (!mounted) return;
+    if (!needsOnboarding(store)) {
+      if (!store.onboardingComplete) await store.markOnboardingComplete();
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
       return;
+    }
+    _signedInOnSetup = true;
+    _credentialSignInMode = false;
+    _parentName.text = store.userDisplayName.isNotEmpty ? store.userDisplayName : _initialName();
+    if (widget.kind == OnboardingKind.inviteNewUser) {
+      setState(() => _step = 2);
+      return;
+    }
+    setState(() => _step = showsBabyStep(widget.kind) ? 3 : 2);
+  }
+
+  Future<void> _continueWithGoogle() async {
+    if (!_credentialSignInMode) {
+      final name = _parentName.text.trim();
+      if (name.isEmpty || _relationship == null) {
+        setState(() => _error = 'Enter your name and how you are related to the baby.');
+        return;
+      }
     }
     setState(() {
       _busy = true;
@@ -328,7 +360,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         setState(() => _busy = false);
         return;
       }
-      await _afterGoogleSignIn();
+      if (_credentialSignInMode) {
+        await _openHomeAfterAuth();
+      } else {
+        await _afterGoogleSignIn();
+      }
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } catch (_) {
@@ -356,14 +392,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       await startSession(store, idToken);
       final profile = await store.api!.fetchProfile(store.accessToken!);
       await store.setUserProfile(displayName: profile['display_name'] as String? ?? '');
-      _signedInOnSetup = true;
       _awaitingEmailVerification = false;
-      _parentName.text = store.userDisplayName.isNotEmpty ? store.userDisplayName : _initialName();
-      if (showsBabyStep(widget.kind) && needsOnboarding(store)) {
-        setState(() => _step = 3);
-      } else {
-        setState(() {});
-      }
+      await _openHomeAfterAuth();
     } on ApiException catch (e) {
       if (e.message.contains('Verify your email')) {
         setState(() => _awaitingEmailVerification = true);
@@ -416,9 +446,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                           relationship: _relationship,
                           onRelationship: (r) => setState(() => _relationship = r),
                           showCredentials: _showCredentials,
+                          signInMode: _credentialSignInMode,
+                          onEnterSignInMode: () => setState(() {
+                            _credentialSignInMode = true;
+                            _error = null;
+                          }),
+                          onEnterSignUpMode: () => setState(() {
+                            _credentialSignInMode = false;
+                            _error = null;
+                          }),
                           obscurePassword: _obscurePassword,
                           onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
-                          onSignIn: _signInExisting,
                           onGoogle: _continueWithGoogle,
                           googleBusy: _busy,
                           text: text,
@@ -459,6 +497,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                         } else if (_step == 2) {
                           if (_awaitingEmailVerification) {
                             _continueAfterEmailVerification();
+                          } else if (_showCredentials && _credentialSignInMode) {
+                            _signInExisting();
                           } else {
                             _submitSetup();
                           }
@@ -473,7 +513,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                         : _step == 2
                             ? (_awaitingEmailVerification
                                 ? 'I\'ve verified my email'
-                                : (_showCredentials ? 'Create account' : 'Continue'))
+                                : (_showCredentials && _credentialSignInMode
+                                    ? 'Log in'
+                                    : (_showCredentials ? 'Create account' : 'Continue')))
                             : _step == 3
                                 ? 'Let\'s begin'
                                 : 'Continue'),
@@ -679,9 +721,11 @@ class _SetupStep extends StatelessWidget {
     required this.relationship,
     required this.onRelationship,
     required this.showCredentials,
+    required this.signInMode,
+    required this.onEnterSignInMode,
+    required this.onEnterSignUpMode,
     required this.obscurePassword,
     required this.onTogglePassword,
-    required this.onSignIn,
     required this.onGoogle,
     required this.googleBusy,
     required this.text,
@@ -693,9 +737,11 @@ class _SetupStep extends StatelessWidget {
   final String? relationship;
   final ValueChanged<String> onRelationship;
   final bool showCredentials;
+  final bool signInMode;
+  final VoidCallback onEnterSignInMode;
+  final VoidCallback onEnterSignUpMode;
   final bool obscurePassword;
   final VoidCallback onTogglePassword;
-  final Future<void> Function() onSignIn;
   final Future<void> Function() onGoogle;
   final bool googleBusy;
   final TextTheme text;
@@ -703,38 +749,43 @@ class _SetupStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final signingIn = showCredentials && signInMode;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Let\'s get you set up', style: text.headlineMedium),
-        const SizedBox(height: 8),
-        Text(
-          'An account keeps everything you log safe, and lets family join you later.',
-          style: TextStyle(color: c.muted, height: 1.4),
-        ),
-        const SizedBox(height: 24),
-        TextField(
-          controller: name,
-          decoration: const InputDecoration(labelText: 'Your name'),
-          textCapitalization: TextCapitalization.words,
-        ),
-        const SizedBox(height: 20),
-        Text('Who are you to the baby?', style: text.titleMedium),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final role in onboardingRelationships)
-              ChoiceChip(
-                label: Text(role),
-                selected: relationship == role,
-                onSelected: (_) => onRelationship(role),
-              ),
-          ],
-        ),
-        if (showCredentials) ...[
+        Text(signingIn ? 'Login to existing account' : 'Let\'s get you set up', style: text.headlineMedium),
+        if (!signingIn) ...[
+          const SizedBox(height: 8),
+          Text(
+            'An account keeps everything you log safe, and lets family join you later.',
+            style: TextStyle(color: c.muted, height: 1.4),
+          ),
+        ],
+        if (!signingIn) ...[
           const SizedBox(height: 24),
+          TextField(
+            controller: name,
+            decoration: const InputDecoration(labelText: 'Your name'),
+            textCapitalization: TextCapitalization.words,
+          ),
+          const SizedBox(height: 20),
+          Text('Who are you to the baby?', style: text.titleMedium),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final role in onboardingRelationships)
+                ChoiceChip(
+                  label: Text(role),
+                  selected: relationship == role,
+                  onSelected: (_) => onRelationship(role),
+                ),
+            ],
+          ),
+        ],
+        if (showCredentials) ...[
+          SizedBox(height: signingIn ? 24 : 24),
           OutlinedButton.icon(
             onPressed: googleBusy ? null : onGoogle,
             icon: googleBusy
@@ -766,7 +817,7 @@ class _SetupStep extends StatelessWidget {
             obscureText: obscurePassword,
             decoration: InputDecoration(
               labelText: 'Password',
-              helperText: 'At least 8 characters',
+              helperText: signingIn ? null : 'At least 8 characters',
               suffixIcon: IconButton(
                 onPressed: onTogglePassword,
                 icon: Icon(obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
@@ -775,8 +826,8 @@ class _SetupStep extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: onSignIn,
-            child: const Text('Already have an account? Log in'),
+            onPressed: signingIn ? onEnterSignUpMode : onEnterSignInMode,
+            child: Text(signingIn ? 'New here? Create an account' : 'Already have an account? Log in'),
           ),
         ],
       ],

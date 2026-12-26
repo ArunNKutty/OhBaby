@@ -324,7 +324,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   Future<void> _openHomeAfterAuth() async {
     await store.performSync?.call();
     if (!mounted) return;
-    if (!needsOnboarding(store)) {
+    // An invited parent still has the invite to accept.
+    final hasBaby = widget.kind != OnboardingKind.inviteNewUser && hasExistingBaby(store);
+    if (hasBaby || !needsOnboarding(store)) {
       if (!store.onboardingComplete) await store.markOnboardingComplete();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));

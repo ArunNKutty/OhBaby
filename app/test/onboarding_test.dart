@@ -24,4 +24,13 @@ void main() {
     await store.markOnboardingComplete();
     expect(needsOnboarding(store), isFalse);
   });
+
+  test('logging in finds the baby the account already has, not the placeholder', () async {
+    final store = await newStore(onboardingComplete: false);
+    expect(hasExistingBaby(store), isFalse);
+    await store.adoptBaby('baby-1', 'My baby');
+    expect(hasExistingBaby(store), isFalse);
+    await store.adoptBaby('baby-1', 'River');
+    expect(hasExistingBaby(store), isTrue);
+  });
 }

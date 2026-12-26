@@ -33,12 +33,18 @@ OnboardingKind resolveOnboardingKind(FeedingStore store, {required bool signedIn
 bool needsOnboarding(FeedingStore store) {
   if (!store.signedIn) return true;
   if (store.onboardingComplete) return false;
-  final hasBaby = store.babyName != 'My baby' || store.birthDate != null;
+  final hasBaby = _namedBaby(store);
   final hasProfile = store.userDisplayName.isNotEmpty && store.membershipRelationship.isNotEmpty;
   if (hasBaby && hasProfile && !store.onTeam) return false;
   if (store.onTeam && hasProfile) return false;
   return true;
 }
+
+bool _namedBaby(FeedingStore store) => store.babyName != 'My baby' || store.birthDate != null;
+
+/// After a sync, whether the account came with a baby: its own that was set up,
+/// or a family's. The sync creates a "My baby" placeholder for an empty account.
+bool hasExistingBaby(FeedingStore store) => store.onTeam || _namedBaby(store);
 
 bool showsBabyStep(OnboardingKind kind) => kind != OnboardingKind.inviteNewUser;
 

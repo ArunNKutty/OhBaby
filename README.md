@@ -82,6 +82,14 @@ Leave `PORT` unset. Railway sets it, and nginx listens on it. Only `web` should 
 
 `.railway/railway.ts` describes the same three services, the volume, and those non-secret variables. After `railway login` and `railway link`, install the SDK with `npm install railway` and run `railway config apply`. Set the token, JWT secret, and Firebase values in the dashboard. They are not in the file.
 
+### Upgrading DuckDB
+
+The `duckdb` and `api` services must run the same DuckDB version. A 1.5.6 API cannot talk to a 2.0.1 server, or the other way round, so deploy both from the same commit. Until both are up, the API returns errors. The apps keep their own log and sync when it is back.
+
+Take a backup of the `ohbaby-data` volume first (Railway: the volume's **Backups** tab). A database file created by 1.5.6 keeps its storage format when 2.0.1 writes to it, so 1.5.6 can still open it if you roll back. A file that 2.0.1 creates new cannot be opened by 1.5.6.
+
+When you change the version, change it in each of these: `server/go.mod`, the image tag in `docker-compose.yml` and `deploy/railway/duckdb.Dockerfile`, the extension folder in `Dockerfile` and `scripts/test-remote-db.sh`, and the two files in `deploy/duckdb/` (from `http://extensions.duckdb.org/vX.Y.Z/linux_amd64/NAME.duckdb_extension.gz`).
+
 ## Run it here
 
 You need Flutter 3.47 (stable) and Go 1.27 with cgo (a C compiler). DuckDB is linked through `github.com/duckdb/duckdb-go/v2`.
@@ -143,6 +151,7 @@ On an iPhone, an installed web app does not share storage with the Safari tab. S
 cd server && CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test ./...
 cd app && flutter analyze && flutter test
 flutter test --platform chrome test/invite_navigation_browser.dart
+sh scripts/test-remote-db.sh   # store tests against a real DuckDB server, needs Docker on amd64
 ```
 
 ## Still open

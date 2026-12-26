@@ -21,6 +21,17 @@ jobs:
         env:
           CGO_ENABLED: "1"
 
+  # The production path: the DuckDB server image, the shipped extensions and the
+  # API image, on amd64 as Railway runs them.
+  quack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh scripts/test-remote-db.sh
+      - run: docker compose up -d --wait api
+      - if: failure()
+        run: docker compose logs duckdb api
+
   flutter:
     runs-on: ubuntu-latest
     defaults:

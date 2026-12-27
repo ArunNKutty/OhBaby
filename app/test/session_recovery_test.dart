@@ -180,6 +180,22 @@ void main() {
     expect(jsonDecode(server.posts.single.body), {'name': 'Arun', 'relationship': 'Partner', 'can_edit': false});
   });
 
+  testWidgets('signing in again from the home screen skips the splash on return', (tester) async {
+    phoneSize(tester);
+    stubDisplayMode = 'standalone';
+    addTearDown(() => stubDisplayMode = 'browser');
+    addTearDown(() => saveGoogleReturn(null));
+    addTearDown(takeRecovery);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: LoginScreen(store: store, recovery: SessionRecovery(store)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pumpAndSettle();
+    expect(readTabValue('googleReturn'), 'login');
+  });
+
   test('redirect does not follow a different baby or a signed-out account', () async {
     final raw = SessionRecovery(store, draft: draft).encode();
     await store.adoptBaby('different', 'Second baby');

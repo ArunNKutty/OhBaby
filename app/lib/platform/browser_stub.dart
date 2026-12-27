@@ -26,6 +26,9 @@ void redirectBrowser(String url) {}
 
 void replaceBrowserUrl(String url) {}
 
-String displayMode() => 'browser';
+/// Tests set this to 'standalone' to act as the home-screen app.
+String stubDisplayMode = 'browser';
+
+String displayMode() => stubDisplayMode;
 
 void hideBootSplash() {}

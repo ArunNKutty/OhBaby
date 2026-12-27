@@ -221,7 +221,8 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
     if (p == null) return fail('Choose what you measured.');
     final reading = value.text.trim();
     // "7 lb 4 oz", typed before this was a number field, may stay as it was.
-    final kept = reading.isNotEmpty && reading == existing?.value;
+    final e = existing;
+    final kept = reading.isNotEmpty && (reading, p.title, unit) == (e?.value, e?.title, e?.unit);
     if (!kept && _amount(reading) == null) return fail('Add the ${p.title.toLowerCase()} as a number.');
     await finish(Entry(
       id: existing?.id ?? store.newId(),

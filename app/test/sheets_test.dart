@@ -221,6 +221,36 @@ void main() {
     }
   });
 
+  Future<void> typeTotal(WidgetTester tester, String minutes) async {
+    await tester.tap(find.text('Total'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, minutes);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('routine: a typed sleep length is kept when the start is picked', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine));
+    await tester.tap(find.text('Sleep'));
+    await tester.pump();
+    await typeTotal(tester, '120');
+    tester.widget<TimeRow>(find.widgetWithText(TimeRow, 'Start')).onChanged(DateTime(2026, 10, 13, 13));
+    await tester.pump();
+    await save(tester);
+    expect(store.entries.single.end, DateTime(2026, 10, 13, 15));
+  });
+
+  testWidgets('routine: a shorter total on a draft still ends now', (tester) async {
+    final store = await newStore();
+    final draft = entry(EntryType.routine, testNow.subtract(const Duration(hours: 1)), title: 'Tummy time', length: const Duration(hours: 1));
+    await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine, draft: draft));
+    await typeTotal(tester, '20');
+    await save(tester);
+    expect(store.entries.single.end, testNow);
+    expect(store.entries.single.start, testNow.subtract(const Duration(minutes: 20)));
+  });
+
   testWidgets('measurement: tapping the choice again keeps an older unit', (tester) async {
     final store = await newStore();
     final old = entry(EntryType.other, testNow, title: 'Weight', value: '10', unit: 'lbs');
@@ -316,6 +346,12 @@ void main() {
     await save(tester);
     expect(store.entries.single.value, '7 lb 4 oz');
     expect(store.entries.single.notes, 'At birth');
+
+    await openSheet(tester, MeasurementSheet(store: store, existing: store.entries.single));
+    await tester.tap(find.text('Temperature'));
+    await tester.pump();
+    await save(tester);
+    expect(find.text('Add the temperature as a number.'), findsOneWidget);
   });
 
   testWidgets('other: only a baby first or something else', (tester) async {

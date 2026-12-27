@@ -142,7 +142,7 @@ class FeedingStore extends ChangeNotifier {
 
   /// When the baby fell asleep, while Sleep is being timed. Kept apart from
   /// [liveTimer] so a parent can pump during a nap.
-  DateTime? get sleepSince => DateTime.tryParse(_meta['sleep_since'] ?? '');
+  DateTime? get sleepSince => DateTime.tryParse(_meta['sleep_since'] ?? '')?.toLocal();
 
   Entry? _latest(bool Function(Entry e) test) {
     Entry? best;
@@ -442,7 +442,7 @@ class FeedingStore extends ChangeNotifier {
       _meta.remove('sleep_since');
       await _repo.removeMeta('sleep_since');
     } else {
-      await _putMeta('sleep_since', start.toIso8601String());
+      await _putMeta('sleep_since', start.toUtc().toIso8601String());
     }
     notifyListeners();
   }

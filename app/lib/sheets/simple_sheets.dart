@@ -269,6 +269,9 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
 
   /// A routine's end; [time] is its start.
   late DateTime end;
+
+  /// The length was typed, so it outranks the end.
+  bool totalTyped = false;
   final custom = TextEditingController();
   final value = TextEditingController();
   final unit = TextEditingController();
@@ -300,22 +303,24 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
   Duration get total => end.isAfter(time) ? end.difference(time) : Duration.zero;
 
   /// Keeps the length, unless an earlier end was picked first. For Sleep the
-  /// end is when the baby woke up, so that stays.
+  /// end is when the baby woke up, so that stays unless the length was typed.
   void _setStart(DateTime t) => change(() {
         final length = end.difference(time);
         time = t;
-        if (chosen == sleep && end.isAfter(t)) return;
+        if (chosen == sleep && !totalTyped && end.isAfter(t)) return;
         if (!length.isNegative) end = _notAfterNow(t.add(length));
       });
 
   DateTime _notAfterNow(DateTime t) => t.isAfter(store.now()) ? store.now() : t;
 
-  /// Moves the end; one that would lie ahead ends now and starts earlier.
+  /// Moves the end; one that would lie ahead ends now and starts earlier. So
+  /// does a draft, which is for something that just ended.
   Future<void> _askTotal() async {
     final picked = await askMinutes(context, 'Total', total, max: 999);
     if (picked == null || !mounted) return;
     change(() {
-      end = _notAfterNow(time.add(picked));
+      totalTyped = true;
+      if (end != widget.draft?.end) end = _notAfterNow(time.add(picked));
       time = end.subtract(picked);
     });
   }
@@ -392,7 +397,10 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
             trailing: Text(formatDuration(total), style: textTheme.titleMedium),
           ),
           TimeRow(label: 'Start', value: time, now: now, onChanged: _setStart),
-          TimeRow(label: 'End', value: end, now: now, onChanged: (t) => change(() => end = t)),
+          TimeRow(label: 'End', value: end, now: now, onChanged: (t) => change(() {
+            end = t;
+            totalTyped = false;
+          })),
         ],
         if (isOther && chosen != null)
           Padding(

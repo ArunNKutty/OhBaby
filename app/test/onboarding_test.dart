@@ -130,4 +130,22 @@ void main() {
     expect(find.text('offline'), findsOneWidget);
     expect(find.text('Baby\'s name'), findsNothing);
   });
+
+  testWidgets('a parent who signed in during setup is not offered account creation', (tester) async {
+    phoneSize(tester);
+    final store = await newStore(signedIn: false);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: OnboardingFlow(store: store, kind: OnboardingKind.ownerNewUser, initialStep: 2),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Create account'), findsOneWidget);
+
+    await store.rememberSession(accessToken: 'a', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+    await tester.ensureVisible(find.text('Dad'));
+    await tester.tap(find.text('Dad')); // Rebuilds the step, as a failed log in does.
+    await tester.pumpAndSettle();
+    expect(find.text('Create account'), findsNothing);
+    expect(find.text('Continue'), findsOneWidget);
+  });
 }

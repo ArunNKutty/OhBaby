@@ -271,8 +271,9 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
   late DateTime end;
 
   /// What the parent set. A picked time stays when the other one is picked, and
-  /// the total follows; a typed total moves a time that was not picked.
-  late bool startPicked = existing != null;
+  /// the total follows; a typed total moves a time that was not picked. The
+  /// start is also known for a saved entry and for a sleep that was timed.
+  late bool startPicked = existing != null || (widget.draft?.title == sleep && store.sleepSince != null);
   bool endPicked = false;
   bool totalTyped = false;
   final custom = TextEditingController();
@@ -314,7 +315,7 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
       });
 
   void _setEnd(DateTime t) => change(() {
-        if (totalTyped && !startPicked) time = t.subtract(total);
+        if (!startPicked && total > Duration.zero) time = t.subtract(total);
         end = t;
         endPicked = true;
       });

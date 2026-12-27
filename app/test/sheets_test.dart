@@ -273,6 +273,33 @@ void main() {
     expect(store.entries.single.start, testNow.subtract(const Duration(minutes: 20)));
   });
 
+  testWidgets('routine: an earlier end moves a draft as a whole', (tester) async {
+    final store = await newStore();
+    final draft = entry(EntryType.routine, at(20, 50), title: 'Tummy time', length: const Duration(minutes: 30));
+    await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine, draft: draft));
+    tester.widget<TimeRow>(find.widgetWithText(TimeRow, 'End')).onChanged(at(18));
+    await tester.pump();
+    await save(tester);
+    expect((store.entries.single.start, store.entries.single.end), (at(17, 30), at(18)));
+  });
+
+  testWidgets('routine: a timed sleep keeps when the baby fell asleep', (tester) async {
+    for (final byTotal in [true, false]) {
+      final store = await newStore();
+      await store.setSleepSince(at(19));
+      final draft = entry(EntryType.routine, at(19), title: 'Sleep', length: const Duration(minutes: 140));
+      await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine, draft: draft));
+      if (byTotal) {
+        await typeTotal(tester, '120');
+      } else {
+        tester.widget<TimeRow>(find.widgetWithText(TimeRow, 'End')).onChanged(at(21));
+        await tester.pump();
+      }
+      await save(tester);
+      expect((store.entries.single.start, store.entries.single.end), (at(19), at(21)));
+    }
+  });
+
   testWidgets('measurement: tapping the choice again keeps an older unit', (tester) async {
     final store = await newStore();
     final old = entry(EntryType.other, testNow, title: 'Weight', value: '10', unit: 'lbs');

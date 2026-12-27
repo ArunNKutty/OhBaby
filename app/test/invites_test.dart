@@ -193,7 +193,7 @@ void main() {
     expect(claims, 1);
     expect(find.text('Bea'), findsOneWidget);
     expect(find.textContaining('View only'), findsOneWidget);
-    expect(find.text('Add an entry'), findsNothing);
+    expect(find.byTooltip('Add an entry'), findsNothing);
   });
 
   testWidgets('after redirect recovery and joining, Today shows the family’s baby and no separate log', (tester) async {
@@ -213,7 +213,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Bea'), findsOneWidget);
     expect(find.textContaining('shared log'), findsNothing);
-    expect(find.text('Add an entry'), findsOneWidget);
+    expect(find.byTooltip('Add an entry'), findsOneWidget);
     expect(store.onTeam, isTrue);
   });
 
@@ -391,7 +391,7 @@ void main() {
     // Today: the entries are there, the ways to add or change them are not.
     expect(find.text('Bea'), findsOneWidget);
     expect(find.text('250 ml'), findsWidgets);
-    expect(find.text('Add an entry'), findsNothing);
+    expect(find.byTooltip('Add an entry'), findsNothing);
     expect(find.text('QUICK ADD'), findsNothing);
     expect(find.textContaining('View only'), findsOneWidget);
     expect(find.byType(Dismissible), findsNothing);
@@ -436,10 +436,10 @@ void main() {
     await SyncService(store).syncNow();
     await tester.pumpAndSettle();
     expect(store.babyId, 'owners-baby');
-    expect(find.text('Add an entry'), findsOneWidget);
+    expect(find.byTooltip('Add an entry'), findsOneWidget);
     expect(find.textContaining('View only'), findsNothing);
 
-    await tester.tap(find.text('Add an entry'));
+    await tester.tap(find.byTooltip('Add an entry'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bottle feeding'));
     await tester.pumpAndSettle();

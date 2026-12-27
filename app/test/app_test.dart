@@ -41,7 +41,7 @@ void main() {
     expect(find.text('Today'), findsWidgets);
     expect(find.text('Start with the next feed'), findsOneWidget);
 
-    await tester.tap(find.text('Add an entry'));
+    await tester.tap(find.byTooltip('Add an entry'));
     await tester.pumpAndSettle();
     expect(find.text('What do you want to log?'), findsOneWidget);
     await tester.tap(find.text('Bottle feeding'));
@@ -178,7 +178,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
 
-    await tap(find.text('Add an entry'));
+    await tap(find.byTooltip('Add an entry'));
     await tap(find.text('Pumping'));
     await tap(find.text('Start timer'));
     clock.advance(const Duration(minutes: 3));
@@ -209,7 +209,7 @@ void main() {
     await tester.tap(find.text('Breastfeed'));
     await tester.pumpAndSettle();
     clock.advance(const Duration(hours: 5));
-    await tester.tap(find.text('Add an entry'));
+    await tester.tap(find.byTooltip('Add an entry'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Breastfeeding').last);
     await tester.pumpAndSettle();
@@ -248,6 +248,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(again.hiddenQuickAdd, isEmpty);
     expect(find.text('Pump'), findsOneWidget);
+  });
+
+  testWidgets('Today: with every button closed, the list scrolls to bring the last one back', (tester) async {
+    final store = await newStore();
+    for (final action in QuickAction.values) {
+      await store.setQuickAddHidden(action, true);
+    }
+    phoneSize(tester);
+    tester.view.physicalSize = const Size(1170, 1200);
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add a quick button (7 closed)'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Medicine'), 100, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Medicine'));
+    await tester.pumpAndSettle();
+    expect(store.hiddenQuickAdd, isNot(contains(QuickAction.medicine)));
   });
 
   testWidgets('Today: quick add repeats the last routine, and opens Measurement and Medicine', (tester) async {

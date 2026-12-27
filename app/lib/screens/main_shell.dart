@@ -150,13 +150,13 @@ class _MainShellState extends State<MainShell> {
       floatingActionButton: ListenableBuilder(
         listenable: widget.store,
         builder: (context, _) => _tab == 0 && widget.store.canEdit
-            ? FloatingActionButton.extended(
+            ? FloatingActionButton(
+                tooltip: 'Add an entry',
                 onPressed: () => showAddEntry(context, widget.store),
                 backgroundColor: c.primary,
                 foregroundColor: c.onPrimary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                icon: const Icon(Icons.add),
-                label: const Text('Add an entry', style: TextStyle(fontSize: 16)),
+                shape: const CircleBorder(),
+                child: const Icon(Icons.add, size: 28),
               )
             : const SizedBox.shrink(),
       ),

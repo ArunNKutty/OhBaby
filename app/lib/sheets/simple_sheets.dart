@@ -2,14 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
-import '../models/trends.dart';
 import '../theme.dart';
 import 'entry_sheet_scaffold.dart';
 import 'presets.dart';
 
 /// State shared by the sheets that log a moment: the time, notes, an error,
 /// and saving.
-mixin _MomentSheet<T extends StatefulWidget> on State<T> {
+mixin MomentSheet<T extends StatefulWidget> on State<T> {
   FeedingStore get store;
   Entry? get existing;
 
@@ -54,7 +53,7 @@ class BottleSheet extends StatefulWidget {
   State<BottleSheet> createState() => _BottleSheetState();
 }
 
-class _BottleSheetState extends State<BottleSheet> with _MomentSheet {
+class _BottleSheetState extends State<BottleSheet> with MomentSheet {
   @override
   FeedingStore get store => widget.store;
   @override
@@ -148,7 +147,7 @@ class DiaperSheet extends StatefulWidget {
   State<DiaperSheet> createState() => _DiaperSheetState();
 }
 
-class _DiaperSheetState extends State<DiaperSheet> with _MomentSheet {
+class _DiaperSheetState extends State<DiaperSheet> with MomentSheet {
   @override
   FeedingStore get store => widget.store;
   @override
@@ -241,7 +240,7 @@ class _DiaperSheetState extends State<DiaperSheet> with _MomentSheet {
 
 /// Routine and Other: pick a preset chip, or "Something else" and type a name.
 class LabelledSheet extends StatefulWidget {
-  const LabelledSheet({super.key, required this.store, required this.type, this.existing, this.only});
+  const LabelledSheet({super.key, required this.store, required this.type, this.existing, this.draft});
 
   final FeedingStore store;
 
@@ -249,28 +248,27 @@ class LabelledSheet extends StatefulWidget {
   final EntryType type;
   final Entry? existing;
 
-  /// [QuickAction.measurement] or [QuickAction.medicine]: only those choices.
-  final QuickAction? only;
+  /// Fills in a new entry to check before saving.
+  final Entry? draft;
 
   @override
   State<LabelledSheet> createState() => _LabelledSheetState();
 }
 
-class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
+class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
   @override
   FeedingStore get store => widget.store;
   @override
   Entry? get existing => widget.existing;
 
   bool get isOther => widget.type == EntryType.other;
-  List<Preset> get presets => switch (widget.only) {
-        QuickAction.measurement => otherPresets.where((p) => measurementOrder.contains(p.title)).toList(),
-        QuickAction.medicine => otherPresets.where((p) => medicineTitles.contains(p.title)).toList(),
-        _ => isOther ? otherPresets : routinePresets,
-      };
+  List<Preset> get presets => isOther ? otherPresets : routinePresets;
 
   /// The chosen preset title, or [somethingElse].
   String? chosen;
+
+  /// A routine's end; [time] is its start.
+  late DateTime end;
   final custom = TextEditingController();
   final value = TextEditingController();
   final unit = TextEditingController();
@@ -279,14 +277,16 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
   void initState() {
     super.initState();
     initMoment();
-    final e = existing;
+    final e = existing ?? widget.draft;
     if (e != null) {
+      time = e.start;
       final known = presets.any((p) => p.title == e.title);
       chosen = known ? e.title : somethingElse;
       if (!known) custom.text = e.title;
       value.text = e.value;
       unit.text = e.unit;
     }
+    end = e?.end ?? time;
   }
 
   @override
@@ -297,26 +297,43 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
     super.dispose();
   }
 
-  Preset? get preset => presets.where((p) => p.title == chosen).firstOrNull;
+  Duration get total => end.isAfter(time) ? end.difference(time) : Duration.zero;
 
-  void _choose(String title) => change(() {
-        chosen = title;
-        final p = preset;
-        if (isOther && p != null) unit.text = p.unit;
+  /// Keeps the length, unless an earlier end was picked first.
+  void _setStart(DateTime t) => change(() {
+        final length = end.difference(time);
+        time = t;
+        if (!length.isNegative) end = _notAfterNow(t.add(length));
       });
+
+  DateTime _notAfterNow(DateTime t) => t.isAfter(store.now()) ? store.now() : t;
+
+  /// Moves the end; one that would lie ahead ends now and starts earlier.
+  Future<void> _askTotal() async {
+    final picked = await askMinutes(context, 'Total', total, max: 999);
+    if (picked == null || !mounted) return;
+    change(() {
+      end = _notAfterNow(time.add(picked));
+      time = end.subtract(picked);
+    });
+  }
+
+  Future<void> _startSleep() async {
+    await store.setSleepSince(time);
+    if (mounted) Navigator.pop(context, false);
+  }
 
   Future<void> _save() async {
     final title = chosen == somethingElse ? custom.text.trim() : chosen ?? '';
-    if (title.isEmpty) {
-      // The narrowed sheets have no field to type in.
-      if (widget.only != null) return fail('Choose what you are logging.');
-      return fail(isOther ? 'Choose what you are logging or type it.' : 'Choose a routine or type one.');
-    }
+    if (chosen == null) return fail(isOther ? 'Choose Baby first or Something else.' : 'Choose a routine.');
+    if (title.isEmpty) return fail(isOther ? 'Type what you are logging.' : 'Type the name of the routine.');
+    // Picked times have no seconds, so the same minute counts as equal.
+    if (!isOther && time.difference(end) >= const Duration(minutes: 1)) return fail('The end is before the start.');
     await finish(Entry(
       id: existing?.id ?? store.newId(),
       type: widget.type,
       start: time,
-      end: time,
+      end: isOther ? time : time.add(total),
       title: title,
       value: isOther ? value.text.trim() : '',
       unit: isOther ? unit.text.trim() : '',
@@ -327,19 +344,15 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final p = preset;
+    final now = store.now();
     return EntrySheetScaffold(
-      title: switch (widget.only) {
-        QuickAction.measurement => 'Measurement',
-        QuickAction.medicine => 'Medicine',
-        _ => isOther ? 'Other' : 'Routine',
-      },
+      title: isOther ? 'Other' : 'Routine',
       tint: isOther ? TintKind.other : TintKind.routine,
       error: error,
       onClose: close,
       onSave: _save,
       children: [
-        TimeRow(label: 'Time', value: time, now: store.now(), onChanged: (t) => change(() => time = t)),
+        if (isOther) TimeRow(label: 'Time', value: time, now: now, onChanged: (t) => change(() => time = t)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
           child: Column(
@@ -347,25 +360,16 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
             children: [
               Text(isOther ? 'What are you logging?' : 'Routine', style: textTheme.titleMedium),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in presets)
-                    PresetChip(label: preset.title, icon: preset.icon, selected: chosen == preset.title, onTap: () => _choose(preset.title)),
-                  if (widget.only == null)
-                    PresetChip(label: somethingElse, icon: Icons.add, selected: chosen == somethingElse, onTap: () => _choose(somethingElse)),
-                ],
-              ),
+              PresetChips(presets: presets, chosen: chosen, onChoose: (t) => change(() => chosen = t), orElse: somethingElse),
               if (chosen == somethingElse) ...[
                 const SizedBox(height: 12),
                 TextField(
                   controller: custom,
-                  autofocus: existing == null,
+                  autofocus: existing == null && widget.draft == null,
                   maxLength: 80,
                   decoration: InputDecoration(
                     labelText: isOther ? 'What are you logging?' : 'Routine',
-                    hintText: 'e.g. Massage',
+                    hintText: isOther ? null : 'e.g. Massage',
                     counterText: '',
                   ),
                   onChanged: (_) => setState(() => error = null),
@@ -374,6 +378,20 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
             ],
           ),
         ),
+        if (!isOther) ...[
+          if (chosen == sleep && existing == null && store.sleepSince == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+              child: OutlinedButton(onPressed: _startSleep, child: const Text('Start sleep timer')),
+            ),
+          SheetRow(
+            label: 'Total',
+            onTap: _askTotal,
+            trailing: Text(formatDuration(total), style: textTheme.titleMedium),
+          ),
+          TimeRow(label: 'Start', value: time, now: now, onChanged: _setStart),
+          TimeRow(label: 'End', value: end, now: now, onChanged: (t) => change(() => end = t)),
+        ],
         if (isOther && chosen != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -384,8 +402,11 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
                   child: TextField(
                     controller: value,
                     maxLength: 200,
-                    keyboardType: p?.numeric == true ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-                    decoration: InputDecoration(labelText: p?.numeric == true ? 'Value' : 'Details', hintText: p?.hint, counterText: ''),
+                    decoration: InputDecoration(
+                      labelText: 'Details',
+                      hintText: chosen == somethingElse ? null : 'What happened',
+                      counterText: '',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -393,7 +414,7 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
                   child: TextField(
                     controller: unit,
                     maxLength: 16,
-                    decoration: const InputDecoration(labelText: 'Unit', hintText: 'Optional, e.g. ml', counterText: ''),
+                    decoration: const InputDecoration(labelText: 'Unit', hintText: 'Optional', counterText: ''),
                   ),
                 ),
               ],
@@ -403,4 +424,24 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
       ],
     );
   }
+}
+
+/// The choices of a sheet as chips, with [orElse] as the last one.
+class PresetChips extends StatelessWidget {
+  const PresetChips({super.key, required this.presets, required this.chosen, required this.onChoose, this.orElse});
+
+  final List<Preset> presets;
+  final String? chosen;
+  final ValueChanged<String> onChoose;
+  final String? orElse;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final p in [...presets, if (orElse != null) Preset(orElse!, Icons.add)])
+            PresetChip(label: p.title, icon: p.icon, selected: chosen == p.title, onTap: () => onChoose(p.title)),
+        ],
+      );
 }

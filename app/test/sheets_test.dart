@@ -1,4 +1,5 @@
 import 'package:baby_feed_tracker/models/entry.dart';
+import 'package:baby_feed_tracker/sheets/health_sheets.dart';
 import 'package:baby_feed_tracker/sheets/simple_sheets.dart';
 import 'package:baby_feed_tracker/sheets/timer_sheets.dart';
 import 'package:flutter/material.dart';
@@ -176,26 +177,136 @@ void main() {
     final store = await newStore();
     await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine));
     await save(tester);
-    expect(find.text('Choose a routine or type one.'), findsOneWidget);
+    expect(find.text('Choose a routine.'), findsOneWidget);
+    expect(find.text('Start sleep timer'), findsNothing);
     await tester.tap(find.text('Something else'));
     await tester.pump();
+    await save(tester);
+    expect(find.text('Type the name of the routine.'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Massage');
     await save(tester);
     expect(store.entries.single.title, 'Massage');
+    expect(store.entries.single.end, store.entries.single.start);
   });
 
-  testWidgets('other: weight fills in kg', (tester) async {
+  testWidgets('routine: a total that would lie ahead ends now', (tester) async {
     final store = await newStore();
-    await openSheet(tester, LabelledSheet(store: store, type: EntryType.other));
-    await save(tester);
-    expect(find.text('Choose what you are logging or type it.'), findsOneWidget);
-    await tester.tap(find.text('Weight'));
+    await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine));
+    await tester.tap(find.text('Tummy time'));
     await tester.pump();
-    await tester.enterText(find.widgetWithText(TextField, 'Value'), '4,87');
+    await tester.tap(find.text('Total'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '15');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     await save(tester);
     final saved = store.entries.single;
-    expect(saved.title, 'Weight');
-    expect(saved.unit, 'kg');
-    expect(saved.numericValue, 4.87);
+    expect(saved.end, testNow);
+    expect(saved.start, testNow.subtract(const Duration(minutes: 15)));
+    expect(saved.detail, '15 m');
+  });
+
+  testWidgets('routine: the end cannot be before the start', (tester) async {
+    final store = await newStore();
+    final odd = Entry(id: 'r', type: EntryType.routine, start: testNow, end: testNow.subtract(const Duration(hours: 1)), title: 'Bath');
+    await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine, existing: odd));
+    await save(tester);
+    expect(find.text('The end is before the start.'), findsOneWidget);
+    expect(store.entries, isEmpty);
+  });
+
+  testWidgets('medicine: a suggested name and a dose', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, MedicineSheet(store: store));
+    await save(tester);
+    expect(find.text('Choose Medicine or Vaccine.'), findsOneWidget);
+    await tester.tap(find.text('Medicine'));
+    await tester.pump();
+    await save(tester);
+    expect(find.text('Add the name of the medicine.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Medicine name'), 'para');
+    await tester.pumpAndSettle();
+    expect(find.text('Ibuprofen'), findsNothing);
+    await tester.tap(find.text('Paracetamol'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Dose'), 'two');
+    await save(tester);
+    expect(find.text('Enter the dose as a number, or leave it empty.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Dose'), '2,5');
+    await tester.tap(find.text('mg'));
+    await save(tester);
+    final saved = store.entries.single;
+    expect((saved.type, saved.title, saved.value, saved.unit), (EntryType.other, 'Medicine', 'Paracetamol', '2,5 mg'));
+
+    await openSheet(tester, MedicineSheet(store: store, existing: saved));
+    expect(find.text('2,5'), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'mg')).selected, isTrue);
+    await tester.tap(find.text('Vaccine'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Dose'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Vaccine name'), 'My own vaccine');
+    await save(tester);
+    expect(store.entries.single.detail, 'My own vaccine');
+  });
+
+  testWidgets('medicine: an older entry keeps all of its text', (tester) async {
+    final store = await newStore();
+    final old = entry(EntryType.other, testNow, title: 'Vaccine', value: 'Hepatitis B', unit: 'dose 2');
+    await store.upsert(old);
+    await openSheet(tester, MedicineSheet(store: store, existing: old));
+    await save(tester);
+    expect(store.entries.single.detail, 'Hepatitis B dose 2');
+  });
+
+  testWidgets('measurement: a number in a chosen unit', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, MeasurementSheet(store: store));
+    await save(tester);
+    expect(find.text('Choose what you measured.'), findsOneWidget);
+    await tester.tap(find.text('Weight'));
+    await tester.pump();
+    await save(tester);
+    expect(find.text('Add the weight as a number.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Weight'), '4,87');
+    await save(tester);
+    final saved = store.entries.single;
+    expect((saved.type, saved.title, saved.unit, saved.numericValue), (EntryType.other, 'Weight', 'kg', 4.87));
+
+    await openSheet(tester, MeasurementSheet(store: store, existing: saved));
+    await tester.tap(find.text('Temperature'));
+    await tester.pump();
+    await tester.tap(find.text('°F'));
+    await tester.enterText(find.widgetWithText(TextField, 'Temperature'), '98.6');
+    await save(tester);
+    expect(store.entries.single.detail, '98.6 °F');
+  });
+
+  testWidgets('measurement: an older text reading can stay', (tester) async {
+    final store = await newStore();
+    final old = entry(EntryType.other, testNow, title: 'Weight', value: '7 lb 4 oz');
+    await store.upsert(old);
+    await openSheet(tester, MeasurementSheet(store: store, existing: old));
+    await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'At birth');
+    await save(tester);
+    expect(store.entries.single.value, '7 lb 4 oz');
+    expect(store.entries.single.notes, 'At birth');
+  });
+
+  testWidgets('other: only a baby first or something else', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, LabelledSheet(store: store, type: EntryType.other));
+    expect(find.text('Weight'), findsNothing);
+    expect(find.text('Medicine'), findsNothing);
+    await save(tester);
+    expect(find.text('Choose Baby first or Something else.'), findsOneWidget);
+    await tester.tap(find.text('Something else'));
+    await tester.pump();
+    await save(tester);
+    expect(find.text('Type what you are logging.'), findsOneWidget);
+    await tester.tap(find.text('Baby first'));
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Details'), 'Smiled');
+    await save(tester);
+    expect(store.entries.single.detail, 'Smiled');
   });
 }

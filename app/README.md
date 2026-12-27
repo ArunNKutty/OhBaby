@@ -13,6 +13,7 @@ A simple Flutter app for logging a baby's feedings and seeing daily and weekly s
 - **Two ways to log a feeding**
   - **Breastfeeding**: tap Left/Right on the Today timer, or the circles in the sheet, to start, pause or switch the side timers. You can also type each side's time. Choose which breast you ended with (required).
   - **Bottle feeding**: choose what's in the bottle (**formula** or expressed **breast milk**), then set the amount with the bottle gauge (tap or drag it), the −/+ buttons (10 ml steps), or by typing.
+  - **Also**: pumping, diapers, routines (total, start and end; Sleep has a timer), medicine and vaccines (name and dose), measurements (with a choice of units), and Other for baby firsts or anything else.
   - Every entry has a start and end date/time and optional notes.
 - **Two tabs**
   - **Today** (landing page): the running timer, *Quick add* buttons (× hides one, + brings it back), the time of the last feeding, today's totals and the list of entries. Arrows step back through earlier days. Tap a feeding to edit it, swipe left to delete it (with undo).

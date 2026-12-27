@@ -6,24 +6,36 @@ import '../models/live_timer.dart';
 import '../models/trends.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../sheets/entry_sheet_scaffold.dart';
+import '../sheets/presets.dart';
 import '../theme.dart';
 import 'common.dart';
 
-/// The breastfeeding or pumping timer on Today. The screen repaints it each
-/// second while it runs.
+/// The breastfeeding, pumping or sleep timer on Today. The screen repaints it
+/// each second while it runs.
 class TimerCard extends StatelessWidget {
   const TimerCard({super.key, required this.store, required this.timer});
+
+  /// Sleep has no pause: it runs from falling asleep until Finish.
+  TimerCard.sleep({super.key, required this.store, required DateTime since})
+      : timer = LiveTimer(type: EntryType.routine, start: since, running: TimerSide.pump, runningSince: since);
 
   final FeedingStore store;
   final LiveTimer timer;
 
+  bool get _isSleep => timer.type == EntryType.routine;
+
   Future<void> _discard(BuildContext context) async {
     if (timer.hasTime && await confirmDiscardTimer(context) != true) return;
-    await store.setLiveTimer(null);
+    _isSleep ? await store.setSleepSince(null) : await store.setLiveTimer(null);
   }
 
   /// Pauses, then opens the sheet to check and save. The timer goes when it saves.
   Future<void> _finish(BuildContext context) async {
+    if (_isSleep) {
+      final draft = Entry(id: '', type: EntryType.routine, start: timer.start, end: store.now(), title: sleep);
+      if (await openEntrySheet(context, store, EntryType.routine, draft: draft)) await store.setSleepSince(null);
+      return;
+    }
     await store.setLiveTimer(timer.stop(store.now()));
     if (context.mounted) await openEntrySheet(context, store, timer.type);
   }
@@ -36,6 +48,7 @@ class TimerCard extends StatelessWidget {
     final now = store.now();
     final breast = timer.type == EntryType.breast;
     final status = switch (timer.running) {
+      _ when _isSleep => 'Fell asleep: ${formatWhen(timer.start, now)}',
       TimerSide.left => 'Timing left side',
       TimerSide.right => 'Timing right side',
       TimerSide.pump => 'Timing',
@@ -49,9 +62,9 @@ class TimerCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              TypeIcon(timer.type, size: 28),
+              TypeIcon(timer.type, size: 28, icon: _isSleep ? presetIcon(sleep, iconFor(timer.type)) : null),
               const SizedBox(width: 10),
-              Expanded(child: Text(timer.type.label, style: Theme.of(context).textTheme.titleMedium)),
+              Expanded(child: Text(_isSleep ? sleep : timer.type.label, style: Theme.of(context).textTheme.titleMedium)),
               IconButton(
                 tooltip: timer.hasTime ? 'Discard' : 'Cancel',
                 onPressed: () => _discard(context),
@@ -88,7 +101,7 @@ class TimerCard extends StatelessWidget {
                       Expanded(child: _side(TimerSide.right, now)),
                     ],
                   )
-                else
+                else if (!_isSleep)
                   _TimerButton(
                     title: timer.isRunning
                         ? 'Pause'

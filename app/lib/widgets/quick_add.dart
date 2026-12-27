@@ -34,7 +34,7 @@ class QuickAdd extends StatelessWidget {
   /// Null when there is nothing to offer now: a second timer, or a bottle to
   /// repeat before the first one.
   _Quick? _button(BuildContext context, QuickAction action) {
-    void open(EntryType type, {QuickAction? only}) => openEntrySheet(context, store, type, only: only);
+    void open(EntryType type, {OtherKind kind = OtherKind.other, Entry? draft}) => openEntrySheet(context, store, type, kind: kind, draft: draft);
     void startTimer(EntryType type) => store.setLiveTimer(LiveTimer(type: type, start: store.now()));
     void log(EntryType type, String what, {int amountMl = 0, DiaperKind? diaper, String title = ''}) {
       final at = store.now();
@@ -46,7 +46,18 @@ class QuickAdd extends StatelessWidget {
 
     final timing = store.liveTimer != null;
     final bottle = store.lastBottle;
-    final routine = store.lastRoutine?.title;
+    final last = store.lastRoutine;
+    // A second sleep makes no sense while one is being timed.
+    final routine = last?.title == sleep && store.sleepSince != null ? null : last?.title;
+
+    /// The last timed routine again, as long as last time and ending now, to
+    /// check and save. Sleep starts empty, ready for its timer.
+    Entry timedDraft() {
+      final now = store.now();
+      final length = routine == sleep ? Duration.zero : last!.end.difference(last.start);
+      return Entry(id: '', type: EntryType.routine, start: now.subtract(length), end: now, title: routine!);
+    }
+
     return switch (action) {
       QuickAction.breast || QuickAction.pump when timing => null,
       QuickAction.breast => _Quick(action, EntryType.breast, 'Breastfeed', 'Next: ${store.nextSide.name} side', () => startTimer(EntryType.breast)),
@@ -57,13 +68,17 @@ class QuickAdd extends StatelessWidget {
       QuickAction.wet => diaper(DiaperKind.wet),
       QuickAction.dirty => diaper(DiaperKind.dirty),
       QuickAction.routine when routine == null => _Quick(action, EntryType.routine, 'Routine', 'Bath, walk…', () => open(EntryType.routine)),
+      QuickAction.routine when routine == sleep || last!.end.isAfter(last.start) => _Quick(
+          action, EntryType.routine, routine!, 'Routine', () => open(EntryType.routine, draft: timedDraft()),
+          icon: presetIcon(routine, iconFor(EntryType.routine))),
       QuickAction.routine => _Quick(
           action, EntryType.routine, routine!, 'Routine', () => log(EntryType.routine, routine.toLowerCase(), title: routine),
           icon: presetIcon(routine, iconFor(EntryType.routine))),
-      QuickAction.measurement => _Quick(action, EntryType.other, 'Measurement', 'Weight, height…', () => open(EntryType.other, only: action),
-          icon: Icons.monitor_weight_outlined),
-      QuickAction.medicine => _Quick(action, EntryType.other, 'Medicine', 'Dose or vaccine', () => open(EntryType.other, only: action),
-          icon: Icons.medication_liquid_outlined),
+      QuickAction.measurement => _Quick(
+          action, EntryType.other, 'Measurement', 'Weight, height…', () => open(EntryType.other, kind: OtherKind.measurement),
+          icon: kindIcon(OtherKind.measurement)),
+      QuickAction.medicine => _Quick(action, EntryType.other, 'Medicine', 'Dose or vaccine', () => open(EntryType.other, kind: OtherKind.medicine),
+          icon: kindIcon(OtherKind.medicine)),
     };
   }
 

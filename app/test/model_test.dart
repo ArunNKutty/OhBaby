@@ -146,6 +146,15 @@ void main() {
       expect(readings.first.previous!.at, DateTime(2026, 10, 5, 9));
     });
 
+    test('measurements: units are never mixed, and a dose is not one', () {
+      final readings = measurements([
+        entry(EntryType.other, DateTime(2026, 10, 5), title: 'Weight', value: '4.6', unit: 'kg'),
+        entry(EntryType.other, DateTime(2026, 10, 12), title: 'Weight', value: '10.4', unit: 'lb'),
+        entry(EntryType.other, DateTime(2026, 10, 12), title: 'Medicine', value: '2.5', unit: 'ml'),
+      ]);
+      expect([for (final m in readings) (m.unit, m.change)], [('lb', null), ('kg', null)]);
+    });
+
     test('each day, newest first, up to today', () {
       final rows = dayRows(all, thisWeek, Period.week, today);
       expect([for (final r in rows) r.day.day], [13, 12]);

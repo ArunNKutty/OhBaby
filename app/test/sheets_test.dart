@@ -300,6 +300,36 @@ void main() {
     }
   });
 
+  testWidgets('routine: the sleep timer starts now, not at a guessed start', (tester) async {
+    for (final picked in [false, true]) {
+      final store = await newStore();
+      final draft = entry(EntryType.routine, at(20, 20), title: 'Walk or outdoor time', length: const Duration(hours: 1));
+      await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine, draft: draft));
+      await tester.tap(find.text('Sleep'));
+      await tester.pump();
+      if (picked) {
+        tester.widget<TimeRow>(find.widgetWithText(TimeRow, 'Start')).onChanged(at(21));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Start sleep timer'));
+      await tester.pumpAndSettle();
+      expect(store.sleepSince, picked ? at(21) : testNow);
+    }
+  });
+
+  testWidgets('medicine: one dose is written one way', (tester) async {
+    final store = await newStore();
+    for (final (typed, saved) in [('.5', '0.5 ml'), ('0,50', '0.5 ml'), ('5.0', '5 ml'), ('', '')]) {
+      final old = entry(EntryType.other, testNow, title: 'Medicine', value: 'Iron drops');
+      await store.upsert(old);
+      await openSheet(tester, MedicineSheet(store: store, existing: old));
+      await tester.enterText(find.widgetWithText(TextField, 'Dose'), typed);
+      await save(tester);
+      expect(store.entries.single.unit, saved);
+      await store.delete(old.id);
+    }
+  });
+
   testWidgets('measurement: tapping the choice again keeps an older unit', (tester) async {
     final store = await newStore();
     final old = entry(EntryType.other, testNow, title: 'Weight', value: '10', unit: 'lbs');

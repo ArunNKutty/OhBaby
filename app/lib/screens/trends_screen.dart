@@ -214,7 +214,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
                     children: [
                       Text('Measurements', style: textTheme.titleLarge),
                       Text(
-                        'Numbers logged under Other, such as weight. The small lines show the latest readings.',
+                        'Weight, height and other numbers you logged. The small lines show the latest readings.',
                         style: textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 8),

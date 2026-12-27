@@ -244,7 +244,7 @@ class Reading {
   final double value;
 }
 
-/// The latest numbers logged under Other for one title, such as weight.
+/// The numbers logged for one title and unit, such as weight in kg.
 class Measurement {
   const Measurement({required this.title, required this.unit, required this.readings});
 

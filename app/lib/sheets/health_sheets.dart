@@ -87,9 +87,11 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
     if (chosen == null) return fail('Choose Medicine or Vaccine.');
     final medicine = chosen == 'Medicine';
     if (name.text.trim().isEmpty) return fail('Add the name of the ${medicine ? 'medicine' : 'vaccine'}.');
-    // A dot, so 2,5 ml and 2.5 ml are the same dose in the passport.
-    final amount = medicine ? dose.text.trim().replaceAll(',', '.') : '';
-    if (amount.isNotEmpty && _amount(amount) == null) return fail('Enter the dose as a number, or leave it empty.');
+    final typed = medicine ? dose.text.trim() : '';
+    final amount = _amount(typed);
+    if (typed.isNotEmpty && amount == null) return fail('Enter the dose as a number, or leave it empty.');
+    // Written one way, so 2,5 and 2.50 ml are the same dose in the passport.
+    final number = amount == amount?.roundToDouble() ? '${amount?.round()}' : '$amount';
     await finish(Entry(
       id: existing?.id ?? store.newId(),
       type: EntryType.other,
@@ -97,7 +99,7 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
       end: time,
       title: chosen!,
       value: name.text.trim(),
-      unit: amount.isEmpty ? '' : '$amount $doseUnit',
+      unit: amount == null ? '' : '$number $doseUnit',
       notes: notes.text.trim(),
     ));
   }

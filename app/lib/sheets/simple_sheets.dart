@@ -334,7 +334,8 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
   }
 
   Future<void> _startSleep() async {
-    await store.setSleepSince(time);
+    // A draft's own start is a guess from last time, so then it starts now.
+    await store.setSleepSince(startPicked || totalTyped ? time : store.now());
     if (mounted) Navigator.pop(context, false);
   }
 

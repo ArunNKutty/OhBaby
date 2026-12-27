@@ -400,6 +400,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Save'), findsNothing);
 
+    // An empty today does not ask someone who cannot log to log.
+    final old = Entry(id: 'old', type: EntryType.diaper, start: DateTime(2026, 10, 1), end: DateTime(2026, 10, 1), diaper: DiaperKind.wet);
+    await store.applyRemote([old], deletedIds: {for (final e in store.entries) e.id});
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing logged yet today.'), findsOneWidget);
+
     // Calendar: the appointment is listed, and cannot be opened or added.
     await tester.tap(find.text('Calendar'));
     await tester.pumpAndSettle();

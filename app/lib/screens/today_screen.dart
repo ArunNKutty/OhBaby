@@ -242,7 +242,11 @@ class _TodayScreenState extends State<TodayScreen> {
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               child: Text(
-                                isToday ? 'A fresh new day. Log the first feed when it happens.' : 'Nothing was logged on this day.',
+                                switch ((isToday, store.canEdit)) {
+                                  (false, _) => 'Nothing was logged on this day.',
+                                  (true, true) => 'A fresh new day. Log the first feed when it happens.',
+                                  (true, false) => 'Nothing logged yet today.',
+                                },
                                 style: textTheme.bodyMedium,
                               ),
                             )

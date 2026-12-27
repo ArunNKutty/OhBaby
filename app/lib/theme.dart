@@ -62,7 +62,7 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color primary;
   final Color onPrimary;
 
-  /// Soft marks: the chosen tab and calendar day, avatars. Chosen chips and
+  /// Soft marks: the chosen tab and calendar day, avatars, borders. Chosen chips and
   /// segments are filled with [primary].
   final Color selected;
 

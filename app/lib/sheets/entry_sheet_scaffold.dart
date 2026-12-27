@@ -7,11 +7,13 @@ import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Opens [sheet] as a tall bottom sheet. Resolves to true when it saved.
-Future<bool> showEntrySheet(BuildContext context, Widget sheet) async {
+/// Swiping down skips [PopScope], so a sheet that must ask first turns it off.
+Future<bool> showEntrySheet(BuildContext context, Widget sheet, {bool swipeToClose = true}) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    enableDrag: swipeToClose,
     builder: (_) => FractionallySizedBox(heightFactor: 0.94, child: sheet),
   );
   return saved == true;
@@ -383,7 +385,7 @@ Future<bool?> confirmDiscardTimer(BuildContext context) => showDialog<bool>(
         title: const Text('Discard this timer?'),
         content: const Text('The time counted so far will not be saved.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep timing')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep timer')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Discard')),
         ],
       ),

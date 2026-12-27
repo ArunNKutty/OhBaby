@@ -10,6 +10,12 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'entry_sheet_scaffold.dart';
 
+/// Whether a feed is being timed while [type] is pumping, or the other way round.
+bool otherTimerCounts(FeedingStore store, EntryType type) {
+  final stored = store.liveTimer;
+  return stored != null && stored.type != type && stored.hasTime;
+}
+
 /// Shared by the breastfeeding and pumping sheets: a [LiveTimer] that is kept
 /// in the store while a new entry is being timed, so it survives the app
 /// closing, and a one-second repaint while it runs.
@@ -23,8 +29,18 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
   final notes = TextEditingController();
   String? error;
 
-  /// A new entry keeps its timer in the store; editing one does not.
-  bool get persist => existing == null;
+  /// A new entry keeps its timer in the store; editing one does not. The store
+  /// holds one timer, so a sheet never replaces one counting for the other kind.
+  bool get persist => existing == null && !otherTimerCounts(store, timerType);
+
+  /// Asks before back or a tap outside drops a timer only this sheet has.
+  Widget guard(Widget sheet) => PopScope(
+        canPop: existing != null || persist || !timer.hasTime,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) close();
+        },
+        child: sheet,
+      );
 
   DateTime get now => store.now();
 
@@ -32,7 +48,8 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
     final saved = store.liveTimer;
     timer = existing != null
         ? fromEntry
-        : saved != null && saved.type == timerType
+        // One never started has no start time worth keeping.
+        : saved != null && saved.type == timerType && saved.hasTime
             ? saved
             : LiveTimer(type: timerType, start: now);
     notes.text = existing?.notes ?? '';
@@ -50,25 +67,21 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
     }
   }
 
-  bool get hasTime => timer.isRunning || timer.totalAt(now) > Duration.zero;
-
   Future<void> setTimer(LiveTimer next) async {
     setState(() {
       timer = next;
       error = null;
     });
     _syncTicker();
-    if (persist) await store.setLiveTimer(hasTime ? next : null);
+    if (persist) await store.setLiveTimer(next.hasTime ? next : null);
   }
 
   /// Starts [side], or stops it when it is the one running. The first start of
   /// a new entry also sets its start time to now.
   Future<void> toggle(TimerSide side) async {
     final at = now;
-    if (timer.running == side) return setTimer(timer.stop(at));
-    var base = timer;
-    if (persist && !hasTime) base = LiveTimer(type: timerType, start: at);
-    await setTimer(base.startSide(side, at));
+    if (existing == null) return setTimer(timer.toggle(side, at));
+    await setTimer(timer.running == side ? timer.stop(at) : timer.startSide(side, at));
   }
 
   Future<void> editSide(TimerSide side, String label) async {
@@ -84,13 +97,15 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
         right: timer.right,
         running: timer.running,
         runningSince: timer.runningSince,
+        lastSide: timer.lastSide,
       ));
 
   Future<void> close() async {
-    if (persist && hasTime) {
+    if (existing == null && timer.hasTime) {
       final discard = await confirmDiscardTimer(context);
-      if (discard == null) return;
-      if (discard) await store.setLiveTimer(null);
+      // A timer the store has no room for can only be kept by staying here.
+      if (discard == null || (!discard && !persist)) return;
+      if (discard && persist) await store.setLiveTimer(null);
     }
     if (mounted) Navigator.pop(context, false);
   }
@@ -185,7 +200,7 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
       left: e?.leftDuration ?? Duration.zero,
       right: e?.rightDuration ?? Duration.zero,
     ));
-    endSide = e?.endSide ?? switch (timer.running) {
+    endSide = e?.endSide ?? switch (timer.running ?? timer.lastSide) {
       TimerSide.left => BreastSide.left,
       TimerSide.right => BreastSide.right,
       _ => null,
@@ -248,7 +263,7 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
       );
     }
 
-    return EntrySheetScaffold(
+    return guard(EntrySheetScaffold(
       title: 'Breastfeeding',
       tint: TintKind.feed,
       error: error,
@@ -284,18 +299,15 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
         ),
         NotesField(controller: notes),
       ],
-    );
+    ));
   }
 }
 
 class PumpSheet extends StatefulWidget {
-  const PumpSheet({super.key, required this.store, this.existing, this.startTimer = false});
+  const PumpSheet({super.key, required this.store, this.existing});
 
   final FeedingStore store;
   final Entry? existing;
-
-  /// Quick add's "Pump · Timer" opens with the timer already running.
-  final bool startTimer;
 
   @override
   State<PumpSheet> createState() => _PumpSheetState();
@@ -323,9 +335,6 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
     leftMl = e?.leftMl ?? 0;
     rightMl = e?.rightMl ?? 0;
     totalMl = e?.amountMl ?? 0;
-    if (widget.startTimer && !timer.isRunning) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => toggle(TimerSide.pump));
-    }
   }
 
   int get amount => perSide ? leftMl + rightMl : totalMl;
@@ -357,7 +366,7 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
           change();
           error = null;
         });
-    return EntrySheetScaffold(
+    return guard(EntrySheetScaffold(
       title: 'Pumping',
       tint: TintKind.pump,
       error: error,
@@ -393,6 +402,6 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
           SheetRow(label: 'Total amount', trailing: AmountStepper(value: totalMl, step: 10, onChanged: (v) => amountChanged(() => totalMl = v))),
         NotesField(controller: notes),
       ],
-    );
+    ));
   }
 }

@@ -56,7 +56,10 @@ enum QuickAction {
   pump,
   bottle,
   wet,
-  dirty;
+  dirty,
+  routine,
+  measurement,
+  medicine;
 
   /// Whether logging [e] is a use of this button.
   bool covers(Entry e) => switch (this) {
@@ -65,6 +68,9 @@ enum QuickAction {
         QuickAction.bottle => e.isBottle,
         QuickAction.wet => e.wet,
         QuickAction.dirty => e.dirty,
+        QuickAction.routine => e.type == EntryType.routine,
+        QuickAction.measurement => e.type == EntryType.other && measurementOrder.contains(e.title),
+        QuickAction.medicine => e.type == EntryType.other && medicineTitles.contains(e.title),
       };
 }
 
@@ -257,6 +263,9 @@ class Measurement {
 }
 
 const measurementOrder = ['Weight', 'Height', 'Head size', 'Temperature'];
+
+/// Presets the Medicine quick button offers.
+const medicineTitles = {'Medicine', 'Vaccine'};
 
 /// Where a reading sorts: the usual growth readings come first, in this order.
 int measurementRank(String title) {

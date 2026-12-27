@@ -28,6 +28,7 @@ TintKind tintKindOf(EntryType type) => switch (type) {
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
     required this.bg,
+    required this.panel,
     required this.card,
     required this.ink,
     required this.muted,
@@ -36,10 +37,14 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.primary,
     required this.onPrimary,
     required this.selected,
+    required this.danger,
     required this.tints,
   });
 
   final Color bg;
+
+  /// The curved area at the top of Today.
+  final Color panel;
   final Color card;
   final Color ink;
   final Color muted;
@@ -54,6 +59,9 @@ class AppColors extends ThemeExtension<AppColors> {
 
   /// The chosen tab, segment or chip.
   final Color selected;
+
+  /// Behind the white bin when an entry is swiped away.
+  final Color danger;
   final Map<TintKind, Tint> tints;
 
   Tint tint(TintKind kind) => tints[kind]!;
@@ -61,6 +69,7 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const light = AppColors(
     bg: Color(0xFFE9E7E1),
+    panel: Color(0xFFF6F4F1),
     card: Colors.white,
     ink: Color(0xFF263241),
     muted: Color(0xFF5E6873),
@@ -69,6 +78,7 @@ class AppColors extends ThemeExtension<AppColors> {
     primary: Color(0xFF3D5A73),
     onPrimary: Colors.white,
     selected: Color(0xFFB9CCD9),
+    danger: Color(0xFFA33A2E),
     tints: {
       TintKind.feed: Tint(Color(0xFFEACFC0), Color(0xFF5E3A2C), Color(0xFF8A6150)),
       TintKind.pump: Tint(Color(0xFFCCDCE3), Color(0xFF2F4A5C), Color(0xFF4F6F86)),
@@ -80,6 +90,7 @@ class AppColors extends ThemeExtension<AppColors> {
 
   static const dark = AppColors(
     bg: Color(0xFF15191E),
+    panel: Color(0xFF1A2026),
     card: Color(0xFF1F262D),
     ink: Color(0xFFE8ECEF),
     muted: Color(0xFFA3ADB7),
@@ -88,6 +99,7 @@ class AppColors extends ThemeExtension<AppColors> {
     primary: Color(0xFFB9CCD9),
     onPrimary: Color(0xFF15191E),
     selected: Color(0xFF3D5A73),
+    danger: Color(0xFFA33A2E),
     tints: {
       TintKind.feed: Tint(Color(0xFF5A4237), Color(0xFFF2D6C8), Color(0xFFD9A58C)),
       TintKind.pump: Tint(Color(0xFF34495A), Color(0xFFD3E3EC), Color(0xFF8FB2CB)),

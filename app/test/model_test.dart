@@ -166,6 +166,20 @@ void main() {
       expect(t.edit(TimerSide.left, const Duration(minutes: 2), later).left, const Duration(minutes: 2));
     });
 
+    test('toggle starts, switches and pauses, and remembers the last side', () {
+      final opened = DateTime(2026, 10, 13, 9);
+      final start = opened.add(const Duration(minutes: 2));
+      var t = LiveTimer(type: EntryType.breast, start: opened).toggle(TimerSide.left, start);
+      expect(t.start, start, reason: 'the feed starts with the first side, not when the card opened');
+      t = t.toggle(TimerSide.right, start.add(const Duration(minutes: 4)));
+      t = t.toggle(TimerSide.right, start.add(const Duration(minutes: 7)));
+      expect(t.isRunning, isFalse);
+      expect(t.start, start);
+      expect(t.left, const Duration(minutes: 4));
+      expect(t.right, const Duration(minutes: 3));
+      expect(LiveTimer.fromJson(t.toJson())!.lastSide, TimerSide.right);
+    });
+
     test('survives the app being closed and opened again', () async {
       final repo = MemoryFeedingRepository();
       final clock = TestClock();
@@ -218,7 +232,8 @@ void main() {
         entry(EntryType.breastMilk, ago(1), ml: 90),
         entry(EntryType.bottle, ago(2), ml: 90),
       ], testNow);
-      expect(order, [QuickAction.wet, QuickAction.bottle, QuickAction.dirty, QuickAction.breast, QuickAction.pump]);
+      expect(order.take(3), [QuickAction.wet, QuickAction.bottle, QuickAction.dirty]);
+      expect(order.skip(3), QuickAction.values.where((a) => !order.take(3).contains(a)), reason: 'the unused ones keep their order');
     });
 
     test('breastfeeds and pump sessions count', () {

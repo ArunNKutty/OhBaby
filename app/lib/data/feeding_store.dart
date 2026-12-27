@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../models/appointment.dart';
 import '../models/entry.dart';
 import '../models/live_timer.dart';
+import '../models/trends.dart';
 import '../sync/api_client.dart';
 import '../sync/entry_codec.dart';
 import 'feeding_repository.dart';
@@ -157,6 +158,22 @@ class FeedingStore extends ChangeNotifier {
 
   /// The last bottle with an amount, for "Use last amount" and quick add.
   Entry? get lastBottle => _latest((e) => e.isBottle && e.amountMl > 0);
+
+  /// The last named routine, for quick add.
+  Entry? get lastRoutine => _latest((e) => e.type == EntryType.routine && e.title.isNotEmpty);
+
+  /// Quick-add buttons closed on this phone.
+  Set<QuickAction> get hiddenQuickAdd {
+    final names = (_meta['hidden_quick_add'] ?? '').split(',');
+    return {for (final a in QuickAction.values) if (names.contains(a.name)) a};
+  }
+
+  Future<void> setQuickAddHidden(QuickAction action, bool hidden) async {
+    final next = {...hiddenQuickAdd};
+    hidden ? next.add(action) : next.remove(action);
+    await _putMeta('hidden_quick_add', next.map((a) => a.name).join(','));
+    notifyListeners();
+  }
 
   /// Opens drift/SQLite on web after the UI is already visible (memory-first).
   Future<void> attachPersistentStorage(Future<FeedingRepository> Function() open) async {
@@ -606,11 +623,12 @@ class FeedingStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears everything on this device except the anonymous id and the
-  /// appearance choice, which belong to the phone rather than the account.
+  /// Clears everything on this device except the anonymous id, the appearance
+  /// choice and the closed quick-add buttons, which belong to the phone rather than the account.
   Future<void> signOutLocal() async {
     final anon = _meta['anon_id'];
     final appearance = _meta['appearance'];
+    final hiddenQuickAdd = _meta['hidden_quick_add'];
     // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
     _needsSignIn = false;
@@ -626,6 +644,7 @@ class FeedingStore extends ChangeNotifier {
     await _repo.setMeta('baby_name', _babyName);
     if (anon != null) await _putMeta('anon_id', anon);
     if (appearance != null) await _putMeta('appearance', appearance);
+    if (hiddenQuickAdd != null) await _putMeta('hidden_quick_add', hiddenQuickAdd);
     analyticsEnabled = false;
     syncError = null;
     lastSyncedAt = null;

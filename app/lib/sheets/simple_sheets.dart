@@ -308,6 +308,8 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
   Future<void> _save() async {
     final title = chosen == somethingElse ? custom.text.trim() : chosen ?? '';
     if (title.isEmpty) {
+      // The narrowed sheets have no field to type in.
+      if (widget.only != null) return fail('Choose what you are logging.');
       return fail(isOther ? 'Choose what you are logging or type it.' : 'Choose a routine or type one.');
     }
     await finish(Entry(

@@ -274,6 +274,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(shown), findsOneWidget);
       expect(find.text(hidden), findsNothing);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose what you are logging.'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
     }

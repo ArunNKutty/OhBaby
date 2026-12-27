@@ -33,12 +33,25 @@ OnboardingKind resolveOnboardingKind(FeedingStore store, {required bool signedIn
 bool needsOnboarding(FeedingStore store) {
   if (!store.signedIn) return true;
   if (store.onboardingComplete) return false;
-  final hasBaby = store.babyName != 'My baby' || store.birthDate != null;
+  if (!hasExistingBaby(store)) return true;
+  // A pending invite is accepted during setup, so only a finished profile skips it.
   final hasProfile = store.userDisplayName.isNotEmpty && store.membershipRelationship.isNotEmpty;
-  if (hasBaby && hasProfile && !store.onTeam) return false;
-  if (store.onTeam && hasProfile) return false;
-  return true;
+  return pendingInvite != null && !hasProfile;
 }
+
+/// After a sync, whether the account came with a baby: a family's, or its own
+/// with details or a log. The sync creates an empty "My baby" for a new account.
+bool hasExistingBaby(FeedingStore store) =>
+    store.onTeam ||
+    store.babyName != 'My baby' ||
+    store.birthDate != null ||
+    store.entries.isNotEmpty ||
+    store.appointments.isNotEmpty;
+
+/// The sync failed or is still running and nothing is here, so the account may
+/// or may not have a baby.
+bool syncLeftAccountUnknown(FeedingStore store) =>
+    (store.syncing || store.syncError != null) && !hasExistingBaby(store);
 
 bool showsBabyStep(OnboardingKind kind) => kind != OnboardingKind.inviteNewUser;
 

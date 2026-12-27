@@ -105,7 +105,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   int get _maxStep => onboardingStepCount(widget.kind) - 1;
 
-  bool get _showCredentials => !_signedInOnSetup && widget.kind != OnboardingKind.returningUser;
+  // A parent already signed in (the sync then failed) never gets "Create account";
+  // the log in form stays, so they can retry.
+  bool get _showCredentials =>
+      !_signedInOnSetup && (_credentialSignInMode || !store.signedIn) && widget.kind != OnboardingKind.returningUser;
 
   void _back() {
     if (_step == 0) return;
@@ -225,7 +228,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       await SyncService(store).saveDisplayName(_parentName.text.trim());
       if (_relationship != null) await store.setUserProfile(relationship: _relationship);
       if (showsBabyStep(widget.kind)) {
-        setState(() => _step = 3);
+        await _openHomeAfterAuth();
         return;
       }
       await _completeInviteJoin();
@@ -256,13 +259,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _signedInOnSetup = true;
       await SyncService(store).saveDisplayName(_parentName.text.trim());
       if (_relationship != null) await store.setUserProfile(relationship: _relationship);
-      setState(() {
-        _awaitingEmailVerification = false;
-        if (showsBabyStep(widget.kind)) {
-          _step = 3;
-        }
-      });
-      if (!showsBabyStep(widget.kind)) {
+      setState(() => _awaitingEmailVerification = false);
+      if (showsBabyStep(widget.kind)) {
+        await _openHomeAfterAuth();
+      } else {
         await _completeInviteJoin();
       }
     } on ApiException catch (e) {
@@ -312,7 +312,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_relationship != null) await store.setUserProfile(relationship: _relationship);
     if (name.isNotEmpty && _relationship != null) {
       if (showsBabyStep(widget.kind)) {
-        setState(() => _step = 3);
+        await _openHomeAfterAuth();
         return;
       }
       await _completeInviteJoin();
@@ -322,9 +322,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   Future<void> _openHomeAfterAuth() async {
-    await store.performSync?.call();
+    await SyncService(store).syncAfterRunning();
     if (!mounted) return;
+    // A failed sync looks like an empty account: show the error so they can retry.
+    if (widget.kind != OnboardingKind.inviteNewUser && syncLeftAccountUnknown(store)) {
+      throw ApiException(store.syncError ?? 'Still syncing your account. Try again in a moment.');
+    }
     if (!needsOnboarding(store)) {
+      if (_relationship != null) await SyncService(store).saveMembershipRelationship(_relationship!);
       if (!store.onboardingComplete) await store.markOnboardingComplete();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));

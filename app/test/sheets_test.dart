@@ -229,17 +229,39 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('routine: a typed sleep length is kept when the start is picked', (tester) async {
-    final store = await newStore();
-    await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine));
-    await tester.tap(find.text('Sleep'));
-    await tester.pump();
-    await typeTotal(tester, '120');
-    tester.widget<TimeRow>(find.widgetWithText(TimeRow, 'Start')).onChanged(DateTime(2026, 10, 13, 13));
-    await tester.pump();
-    await save(tester);
-    expect(store.entries.single.end, DateTime(2026, 10, 13, 15));
-  });
+  // Each case: what is set, in order, and the start and end that are saved.
+  DateTime at(int h, [int m = 0]) => DateTime(2026, 10, 13, h, m);
+  for (final (title, steps, start, end) in <(String, List<(String, Object)>, DateTime, DateTime)>[
+    ('Sleep', [('Start', at(13))], at(13), testNow),
+    ('Sleep', [('Start', at(13)), ('Total', '120')], at(13), at(15)),
+    ('Sleep', [('Total', '120'), ('Start', at(13))], at(13), at(15)),
+    ('Sleep', [('Start', at(13)), ('End', at(15)), ('Start', at(13, 30))], at(13, 30), at(15)),
+    ('Bath', [('Start', at(13))], at(13), at(13)),
+    ('Bath', [('End', at(15)), ('Total', '30')], at(14, 30), at(15)),
+    ('Bath', [('Total', '30'), ('End', at(15))], at(14, 30), at(15)),
+    ('Bath', [('End', at(15)), ('Start', at(14))], at(14), at(15)),
+    ('Bath', [('Start', at(14)), ('End', at(15)), ('Start', at(14, 30))], at(14, 30), at(15)),
+    ('Bath', [('Start', at(14)), ('Total', '30'), ('End', at(15))], at(14), at(15)),
+    ('Bath', [('Total', '60'), ('Total', '20')], at(21), testNow),
+    ('Bath', [('Start', at(21)), ('Total', '60')], at(20, 20), testNow),
+  ]) {
+    testWidgets('routine: $title, ${[for (final (field, v) in steps) '$field $v'].join(', ')}', (tester) async {
+      final store = await newStore();
+      await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine));
+      await tester.tap(find.text(title));
+      await tester.pump();
+      for (final (field, v) in steps) {
+        if (v is DateTime) {
+          tester.widget<TimeRow>(find.widgetWithText(TimeRow, field)).onChanged(v);
+          await tester.pump();
+        } else {
+          await typeTotal(tester, v as String);
+        }
+      }
+      await save(tester);
+      expect((store.entries.single.start, store.entries.single.end), (start, end));
+    });
+  }
 
   testWidgets('routine: a shorter total on a draft still ends now', (tester) async {
     final store = await newStore();
@@ -352,6 +374,16 @@ void main() {
     await tester.pump();
     await save(tester);
     expect(find.text('Add the temperature as a number.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await openSheet(tester, MeasurementSheet(store: store, existing: store.entries.single));
+    await tester.enterText(find.widgetWithText(TextField, 'Weight'), '3.3');
+    await save(tester);
+    expect(find.text('Choose the unit.'), findsOneWidget);
+    await tester.tap(find.text('kg'));
+    await save(tester);
+    expect(store.entries.single.detail, '3.3 kg');
   });
 
   testWidgets('other: only a baby first or something else', (tester) async {

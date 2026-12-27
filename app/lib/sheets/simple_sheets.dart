@@ -270,7 +270,10 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
   /// A routine's end; [time] is its start.
   late DateTime end;
 
-  /// The length was typed, so it outranks the end.
+  /// What the parent set. A picked time stays when the other one is picked, and
+  /// the total follows; a typed total moves a time that was not picked.
+  late bool startPicked = existing != null;
+  bool endPicked = false;
   bool totalTyped = false;
   final custom = TextEditingController();
   final value = TextEditingController();
@@ -302,26 +305,30 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
 
   Duration get total => end.isAfter(time) ? end.difference(time) : Duration.zero;
 
-  /// Keeps the length, unless an earlier end was picked first. For Sleep the
-  /// end is when the baby woke up, so that stays unless the length was typed.
   void _setStart(DateTime t) => change(() {
-        final length = end.difference(time);
+        // For Sleep the end is when the baby woke up, so it stays as well.
+        final keepEnd = endPicked || (chosen == sleep && !totalTyped && end.isAfter(t));
+        if (!keepEnd) end = _notAfterNow(t.add(total));
         time = t;
-        if (chosen == sleep && !totalTyped && end.isAfter(t)) return;
-        if (!length.isNegative) end = _notAfterNow(t.add(length));
+        startPicked = true;
+      });
+
+  void _setEnd(DateTime t) => change(() {
+        if (totalTyped && !startPicked) time = t.subtract(total);
+        end = t;
+        endPicked = true;
       });
 
   DateTime _notAfterNow(DateTime t) => t.isAfter(store.now()) ? store.now() : t;
 
-  /// Moves the end; one that would lie ahead ends now and starts earlier. So
-  /// does a draft, which is for something that just ended.
+  /// An end that would lie ahead becomes now, with an earlier start.
   Future<void> _askTotal() async {
     final picked = await askMinutes(context, 'Total', total, max: 999);
     if (picked == null || !mounted) return;
     change(() {
-      totalTyped = true;
-      if (end != widget.draft?.end) end = _notAfterNow(time.add(picked));
+      if (startPicked) end = _notAfterNow(time.add(picked));
       time = end.subtract(picked);
+      totalTyped = true;
     });
   }
 
@@ -397,10 +404,7 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
             trailing: Text(formatDuration(total), style: textTheme.titleMedium),
           ),
           TimeRow(label: 'Start', value: time, now: now, onChanged: _setStart),
-          TimeRow(label: 'End', value: end, now: now, onChanged: (t) => change(() {
-            end = t;
-            totalTyped = false;
-          })),
+          TimeRow(label: 'End', value: end, now: now, onChanged: _setEnd),
         ],
         if (isOther && chosen != null)
           Padding(

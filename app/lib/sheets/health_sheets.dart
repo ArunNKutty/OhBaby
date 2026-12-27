@@ -224,6 +224,7 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
     final e = existing;
     final kept = reading.isNotEmpty && (reading, p.title, unit) == (e?.value, e?.title, e?.unit);
     if (!kept && _amount(reading) == null) return fail('Add the ${p.title.toLowerCase()} as a number.');
+    if (unit.isEmpty && !kept) return fail('Choose the unit.');
     await finish(Entry(
       id: existing?.id ?? store.newId(),
       type: EntryType.other,

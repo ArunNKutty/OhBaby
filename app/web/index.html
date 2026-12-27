@@ -28,8 +28,8 @@
   <style>
     html, body { height: 100%; margin: 0; background: #E9E7E1; }
     /* #boot mirrors lib/screens/splash_screen.dart, so launch reads as one splash. */
-    @font-face { font-family: Nunito; src: url(assets/assets/fonts/Nunito.ttf); font-weight: 200 1000; }
-    @font-face { font-family: Heros; src: url(assets/assets/fonts/TeXGyreHeros-Regular.otf); }
+    @font-face { font-family: Nunito; src: url(assets/assets/fonts/Nunito.ttf); font-weight: 200 1000; font-display: swap; }
+    @font-face { font-family: Heros; src: url(assets/assets/fonts/TeXGyreHeros-Regular.otf); font-display: swap; }
     #boot {
       height: 100%;
       display: flex;
@@ -52,6 +52,7 @@
       align-items: center;
       justify-content: center;
     }
+    /* 12px, not the splash's 10: Flutter lays the tagline out 2px lower. */
     #boot h1 { margin: 24px 0 12px; font: 800 32px/1.43 Nunito, system-ui, sans-serif; }
     #boot p { margin: 0; color: #5E6873; }
     @media (prefers-color-scheme: dark) {

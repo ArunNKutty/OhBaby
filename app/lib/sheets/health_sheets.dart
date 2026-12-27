@@ -87,7 +87,8 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
     if (chosen == null) return fail('Choose Medicine or Vaccine.');
     final medicine = chosen == 'Medicine';
     if (name.text.trim().isEmpty) return fail('Add the name of the ${medicine ? 'medicine' : 'vaccine'}.');
-    final amount = medicine ? dose.text.trim() : '';
+    // A dot, so 2,5 ml and 2.5 ml are the same dose in the passport.
+    final amount = medicine ? dose.text.trim().replaceAll(',', '.') : '';
     if (amount.isNotEmpty && _amount(amount) == null) return fail('Enter the dose as a number, or leave it empty.');
     await finish(Entry(
       id: existing?.id ?? store.newId(),
@@ -209,6 +210,8 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
   }
 
   void _choose(String title) => change(() {
+        // Tapping it again keeps the unit of an older entry.
+        if (title == chosen?.title) return;
         chosen = measurementPresets.firstWhere((p) => p.title == title);
         if (!chosen!.units.contains(unit)) unit = chosen!.units.first;
       });

@@ -1,4 +1,5 @@
 import 'package:baby_feed_tracker/models/entry.dart';
+import 'package:baby_feed_tracker/sheets/entry_sheet_scaffold.dart';
 import 'package:baby_feed_tracker/sheets/health_sheets.dart';
 import 'package:baby_feed_tracker/sheets/simple_sheets.dart';
 import 'package:baby_feed_tracker/sheets/timer_sheets.dart';
@@ -206,6 +207,31 @@ void main() {
     expect(saved.detail, '15 m');
   });
 
+  testWidgets('routine: correcting the start moves a bath, and keeps when a baby woke up', (tester) async {
+    for (final (title, end) in [('Bath', DateTime(2026, 10, 13, 20, 50)), ('Sleep', testNow)]) {
+      final store = await newStore();
+      final logged = entry(EntryType.routine, DateTime(2026, 10, 13, 19, 40), title: title, length: const Duration(minutes: 100));
+      await store.upsert(logged);
+      await openSheet(tester, LabelledSheet(store: store, type: EntryType.routine, existing: logged));
+      tester.widget<TimeRow>(find.widgetWithText(TimeRow, 'Start')).onChanged(DateTime(2026, 10, 13, 19, 10));
+      await tester.pump();
+      await save(tester);
+      expect(store.entries.single.start, DateTime(2026, 10, 13, 19, 10));
+      expect(store.entries.single.end, end);
+    }
+  });
+
+  testWidgets('measurement: tapping the choice again keeps an older unit', (tester) async {
+    final store = await newStore();
+    final old = entry(EntryType.other, testNow, title: 'Weight', value: '10', unit: 'lbs');
+    await store.upsert(old);
+    await openSheet(tester, MeasurementSheet(store: store, existing: old));
+    await tester.tap(find.widgetWithText(FilterChip, 'Weight'));
+    await tester.pump();
+    await save(tester);
+    expect(store.entries.single.detail, '10 lbs');
+  });
+
   testWidgets('routine: the end cannot be before the start', (tester) async {
     final store = await newStore();
     final odd = Entry(id: 'r', type: EntryType.routine, start: testNow, end: testNow.subtract(const Duration(hours: 1)), title: 'Bath');
@@ -236,10 +262,10 @@ void main() {
     await tester.tap(find.text('mg'));
     await save(tester);
     final saved = store.entries.single;
-    expect((saved.type, saved.title, saved.value, saved.unit), (EntryType.other, 'Medicine', 'Paracetamol', '2,5 mg'));
+    expect((saved.type, saved.title, saved.value, saved.unit), (EntryType.other, 'Medicine', 'Paracetamol', '2.5 mg'));
 
     await openSheet(tester, MedicineSheet(store: store, existing: saved));
-    expect(find.text('2,5'), findsOneWidget);
+    expect(find.text('2.5'), findsOneWidget);
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'mg')).selected, isTrue);
     await tester.tap(find.text('Vaccine'));
     await tester.pumpAndSettle();

@@ -39,11 +39,11 @@ Future<bool> openEntrySheet(
 }
 
 const _choices = [
-  (EntryType.breast, null, 'Breastfeeding', 'Time each side'),
-  (EntryType.bottle, null, 'Bottle feeding', 'Formula or breast milk'),
-  (EntryType.pump, null, 'Pumping', 'Time and amount pumped'),
-  (EntryType.diaper, null, 'Diaper', 'Wet, dirty or dry'),
-  (EntryType.routine, null, 'Routine', 'Sleep, bath, tummy time, walks…'),
+  (EntryType.breast, OtherKind.other, 'Breastfeeding', 'Time each side'),
+  (EntryType.bottle, OtherKind.other, 'Bottle feeding', 'Formula or breast milk'),
+  (EntryType.pump, OtherKind.other, 'Pumping', 'Time and amount pumped'),
+  (EntryType.diaper, OtherKind.other, 'Diaper', 'Wet, dirty or dry'),
+  (EntryType.routine, OtherKind.other, 'Routine', 'Sleep, bath, tummy time, walks…'),
   (EntryType.other, OtherKind.medicine, 'Medicine and vaccines', 'Name and dose'),
   (EntryType.other, OtherKind.measurement, 'Measurement', 'Weight, height, head size, temperature'),
   (EntryType.other, OtherKind.other, 'Other', 'Baby firsts or anything else'),
@@ -51,7 +51,7 @@ const _choices = [
 
 /// "What do you want to log?", then the chosen kind's sheet.
 Future<void> showAddEntry(BuildContext context, FeedingStore store) async {
-  final picked = await showModalBottomSheet<(EntryType, OtherKind?)>(
+  final picked = await showModalBottomSheet<(EntryType, OtherKind)>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -93,5 +93,5 @@ Future<void> showAddEntry(BuildContext context, FeedingStore store) async {
   if (picked == null || !context.mounted) return;
   final (type, kind) = picked;
   store.track('feeding_add_started', {'type': type.name});
-  await openEntrySheet(context, store, type, kind: kind ?? OtherKind.other);
+  await openEntrySheet(context, store, type, kind: kind);
 }

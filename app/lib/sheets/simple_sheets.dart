@@ -299,10 +299,12 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
 
   Duration get total => end.isAfter(time) ? end.difference(time) : Duration.zero;
 
-  /// Keeps the length, unless an earlier end was picked first.
+  /// Keeps the length, unless an earlier end was picked first. For Sleep the
+  /// end is when the baby woke up, so that stays.
   void _setStart(DateTime t) => change(() {
         final length = end.difference(time);
         time = t;
+        if (chosen == sleep && end.isAfter(t)) return;
         if (!length.isNegative) end = _notAfterNow(t.add(length));
       });
 

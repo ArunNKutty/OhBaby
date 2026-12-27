@@ -83,8 +83,8 @@ IconData presetIcon(String title, IconData fallback) {
 }
 
 /// The icon for a category of Other. Null leaves the type's own.
-IconData? kindIcon(OtherKind? kind) => switch (kind) {
+IconData? kindIcon(OtherKind kind) => switch (kind) {
       OtherKind.medicine => medicinePresets.first.icon,
       OtherKind.measurement => measurementPresets.first.icon,
-      _ => null,
+      OtherKind.other => null,
     };

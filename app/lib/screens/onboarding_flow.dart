@@ -791,27 +791,7 @@ class _SetupStep extends StatelessWidget {
           ),
         ],
         if (showCredentials) ...[
-          SizedBox(height: signingIn ? 24 : 24),
-          OutlinedButton.icon(
-            onPressed: googleBusy ? null : onGoogle,
-            icon: googleBusy
-                ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.login),
-            label: const Text('Continue with Google'),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Row(
-              children: [
-                Expanded(child: Divider(color: c.divider)),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('or', style: TextStyle(color: c.muted)),
-                ),
-                Expanded(child: Divider(color: c.divider)),
-              ],
-            ),
-          ),
+          const SizedBox(height: 24),
           TextField(
             controller: email,
             keyboardType: TextInputType.emailAddress,
@@ -830,10 +810,37 @@ class _SetupStep extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: signingIn ? onEnterSignUpMode : onEnterSignInMode,
-            child: Text(signingIn ? 'New here? Create an account' : 'Already have an account? Log in'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Row(
+              children: [
+                Expanded(child: Divider(color: c.divider)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text('or', style: TextStyle(color: c.muted)),
+                ),
+                Expanded(child: Divider(color: c.divider)),
+              ],
+            ),
+          ),
+          OutlinedButton.icon(
+            onPressed: googleBusy ? null : onGoogle,
+            icon: googleBusy
+                ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.login),
+            label: const Text('Continue with Google'),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Divider(color: c.divider),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: signingIn ? onEnterSignUpMode : onEnterSignInMode,
+              child: Text(signingIn ? 'New here? Create an account' : 'Already have an account? Log in'),
+            ),
           ),
         ],
       ],

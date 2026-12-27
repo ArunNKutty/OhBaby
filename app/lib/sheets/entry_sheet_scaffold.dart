@@ -354,7 +354,7 @@ class PresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilterChip(
-      avatar: Icon(icon, size: 18, color: selected ? context.colors.onPrimary : context.colors.ink),
+      avatar: Icon(icon, size: 18, color: selected ? context.colors.onChosen : context.colors.ink),
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),

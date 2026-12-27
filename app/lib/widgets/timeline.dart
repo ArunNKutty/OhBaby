@@ -32,7 +32,7 @@ class TimelineRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: 56,
+              width: MediaQuery.textScalerOf(context).scale(56),
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Column(

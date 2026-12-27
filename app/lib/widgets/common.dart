@@ -190,12 +190,12 @@ class Segmented<T> extends StatelessWidget {
           child: Container(
             alignment: Alignment.center,
             padding: EdgeInsets.symmetric(horizontal: expand ? 6 : 16, vertical: 9),
-            color: on ? c.primary : Colors.transparent,
+            color: on ? c.chosen : Colors.transparent,
             child: Text(
               options[key]!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w700, color: on ? c.onPrimary : c.ink, fontSize: 14),
+              style: TextStyle(fontWeight: FontWeight.w700, color: on ? c.onChosen : c.ink, fontSize: 14),
             ),
           ),
         ),

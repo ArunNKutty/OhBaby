@@ -42,6 +42,8 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.primary,
     required this.onPrimary,
     required this.selected,
+    required this.chosen,
+    required this.onChosen,
     required this.danger,
     required this.tints,
   });
@@ -62,9 +64,12 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color primary;
   final Color onPrimary;
 
-  /// Soft marks: the chosen tab and calendar day, avatars, borders. Chosen chips and
-  /// segments are filled with [primary].
+  /// Soft marks: the chosen tab and calendar day, avatars, borders.
   final Color selected;
+
+  /// The fill of a chosen chip or segment, and what is written on it.
+  final Color chosen;
+  final Color onChosen;
 
   /// Behind the white bin when an entry is swiped away.
   final Color danger;
@@ -84,6 +89,8 @@ class AppColors extends ThemeExtension<AppColors> {
     primary: Color(0xFF5962A4),
     onPrimary: Colors.white,
     selected: Color(0xFFDDDFEF),
+    chosen: Color(0xFF5962A4),
+    onChosen: Colors.white,
     danger: Color(0xFFA33A2E),
     tints: {
       TintKind.feed: Tint(Color(0xFFE8CFC0), Color(0xFF263241), Color(0xFF8E6A57)),
@@ -107,6 +114,8 @@ class AppColors extends ThemeExtension<AppColors> {
     primary: Color(0xFFB9CCD9),
     onPrimary: Color(0xFF15191E),
     selected: Color(0xFF3D5A73),
+    chosen: Color(0xFF3D5A73),
+    onChosen: Color(0xFFE8ECEF),
     danger: Color(0xFFA33A2E),
     tints: {
       TintKind.feed: Tint(Color(0xFF5A4237), Color(0xFFF2D6C8), Color(0xFFD9A58C)),
@@ -202,11 +211,11 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     chipTheme: ChipThemeData(
       backgroundColor: c.card,
-      selectedColor: c.primary,
+      selectedColor: c.chosen,
       shape: pill,
       labelStyle: TextStyle(
         fontFamily: uiFont,
-        color: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.selected) ? c.onPrimary : c.ink),
+        color: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.selected) ? c.onChosen : c.ink),
         fontWeight: FontWeight.w700,
         fontSize: 14,
       ),

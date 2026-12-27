@@ -68,24 +68,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     super.initState();
     _signedInOnSetup = store.signedIn;
     _firebase = _loadFirebase();
-    if (widget.googleReturn == 'signup') {
-      final savedName = readTabValue('googleReturnName');
-      final savedRelationship = readTabValue('googleReturnRelationship');
-      if (savedName != null && savedName.isNotEmpty) _parentName.text = savedName;
-      if (savedRelationship != null && savedRelationship.isNotEmpty) _relationship = savedRelationship;
-      writeTabValue('googleReturnName', null);
-      writeTabValue('googleReturnRelationship', null);
-    }
     if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
       _step = 2;
     }
     unawaited(_finishGoogleRedirectIfNeeded());
-  }
-
-  void _clearGoogleReturn() {
-    saveGoogleReturn(null);
-    writeTabValue('googleReturnName', null);
-    writeTabValue('googleReturnRelationship', null);
   }
 
   Future<FirebaseAuthStatus> _loadFirebase() =>
@@ -408,13 +394,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
-      if (displayMode() == 'standalone') {
-        saveGoogleReturn(_credentialSignInMode ? 'login' : 'signup');
-        if (!_credentialSignInMode) {
-          writeTabValue('googleReturnName', _parentName.text.trim());
-          writeTabValue('googleReturnRelationship', _relationship);
-        }
-      }
+      if (displayMode() == 'standalone') saveGoogleReturn(_credentialSignInMode ? 'login' : 'signup');
       if (!await signInWithGoogle(store, status)) {
         setState(() => _busy = false);
         return;
@@ -425,10 +405,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         await _afterGoogleSignIn();
       }
     } on ApiException catch (e) {
-      _clearGoogleReturn();
+      saveGoogleReturn(null);
       setState(() => _error = e.message);
     } catch (_) {
-      _clearGoogleReturn();
+      saveGoogleReturn(null);
       setState(() => _error = 'Google sign-in did not finish. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);

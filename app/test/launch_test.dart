@@ -109,39 +109,6 @@ void main() {
     expect(readTabValue('googleReturn'), 'login');
   });
 
-  testWidgets('signup return keeps name and relationship across the Google trip', (tester) async {
-    phoneSize(tester);
-    stubDisplayMode = 'standalone';
-    addTearDown(() => stubDisplayMode = 'browser');
-    addTearDown(() {
-      saveGoogleReturn(null);
-      writeTabValue('googleReturnName', null);
-      writeTabValue('googleReturnRelationship', null);
-    });
-    final store = FeedingStore();
-    await store.load();
-    store.api = ApiClient(
-      base: 'http://api.test',
-      httpClient: MockClient((_) async => http.Response(jsonEncode({'configured': true, 'web': {}}), 200)),
-    );
-    saveGoogleReturn('signup');
-    writeTabValue('googleReturnName', 'Priya');
-    writeTabValue('googleReturnRelationship', 'Mum');
-
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
-    await tester.pump(Duration.zero);
-    await tester.pumpAndSettle();
-    expect(find.text('Priya'), findsOneWidget);
-    expect(readTabValue('googleReturnName'), isNull);
-    expect(readTabValue('googleReturnRelationship'), isNull);
-
-    await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
-    expect(readTabValue('googleReturn'), 'signup');
-    expect(readTabValue('googleReturnName'), 'Priya');
-    expect(readTabValue('googleReturnRelationship'), 'Mum');
-  });
-
   testWidgets('splash waits for on-device storage before choosing', (tester) async {
     final store = FeedingStore(storageReady: false);
     await store.load();

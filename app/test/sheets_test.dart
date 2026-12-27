@@ -236,6 +236,10 @@ void main() {
     ('Sleep', [('Start', at(13)), ('Total', '120')], at(13), at(15)),
     ('Sleep', [('Total', '120'), ('Start', at(13))], at(13), at(15)),
     ('Sleep', [('Start', at(13)), ('End', at(15)), ('Start', at(13, 30))], at(13, 30), at(15)),
+    ('Sleep', [('Start', at(13)), ('Tap', 'Bath'), ('Tap', 'Sleep')], at(13), testNow),
+    ('Sleep', [('Start', at(13)), ('Tap', 'Bath')], at(13), at(13)),
+    ('Bath', [('Start', at(13)), ('Tap', 'Sleep')], at(13), testNow),
+    ('Bath', [('Start', at(13)), ('Total', '30'), ('Tap', 'Sleep')], at(13), at(13, 30)),
     ('Bath', [('Start', at(13))], at(13), at(13)),
     ('Bath', [('End', at(15)), ('Total', '30')], at(14, 30), at(15)),
     ('Bath', [('Total', '30'), ('End', at(15))], at(14, 30), at(15)),
@@ -251,7 +255,10 @@ void main() {
       await tester.tap(find.text(title));
       await tester.pump();
       for (final (field, v) in steps) {
-        if (v is DateTime) {
+        if (field == 'Tap') {
+          await tester.tap(find.text(v as String));
+          await tester.pump();
+        } else if (v is DateTime) {
           tester.widget<TimeRow>(find.widgetWithText(TimeRow, field)).onChanged(v);
           await tester.pump();
         } else {

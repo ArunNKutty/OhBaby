@@ -306,6 +306,15 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
 
   Duration get total => end.isAfter(time) ? end.difference(time) : Duration.zero;
 
+  /// With only a start picked, a sleep lasts until now and anything else is a
+  /// moment, whichever was tapped first.
+  void _choose(String title) => change(() {
+        chosen = title;
+        final draft = widget.draft;
+        final hasLength = existing != null || (draft != null && draft.end.isAfter(draft.start));
+        if (startPicked && !endPicked && !totalTyped && !hasLength) end = title == sleep ? store.now() : time;
+      });
+
   void _setStart(DateTime t) => change(() {
         // For Sleep the end is when the baby woke up, so it stays as well.
         final keepEnd = endPicked || (chosen == sleep && !totalTyped && end.isAfter(t));
@@ -376,7 +385,7 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
             children: [
               Text(isOther ? 'What are you logging?' : 'Routine', style: textTheme.titleMedium),
               const SizedBox(height: 12),
-              PresetChips(presets: presets, chosen: chosen, onChoose: (t) => change(() => chosen = t), orElse: somethingElse),
+              PresetChips(presets: presets, chosen: chosen, onChoose: _choose, orElse: somethingElse),
               if (chosen == somethingElse) ...[
                 const SizedBox(height: 12),
                 TextField(

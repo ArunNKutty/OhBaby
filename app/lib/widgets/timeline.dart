@@ -32,7 +32,8 @@ class TimelineRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: MediaQuery.textScalerOf(context).scale(56),
+              // Grows from the time's own 16 pt: Android barely enlarges a size as big as the column.
+              width: MediaQuery.textScalerOf(context).scale(16) * 3.5,
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Column(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/feeding_store.dart';
+import '../platform/browser.dart';
 import '../theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
@@ -12,7 +13,8 @@ import 'onboarding_flow.dart';
 
 /// Shown on every launch for [duration], then the log for a signed-in user or
 /// the login page for everyone else. The saved session lives in on-device
-/// storage, so this also waits for that to open.
+/// storage, so this also waits for that to open. Coming back from Google's
+/// sign-in page is not a launch: that stays blank and returns to the form.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({
     super.key,
@@ -28,6 +30,8 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  final _googleReturn = takeGoogleReturn();
+
   @override
   void initState() {
     super.initState();
@@ -35,12 +39,17 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _continue() async {
-    await Future.wait([Future<void>.delayed(widget.duration), _storageReady()]);
+    await Future.wait([Future<void>.delayed(_googleReturn == null ? widget.duration : Duration.zero), _storageReady()]);
     if (!mounted) return;
     final store = widget.store;
     final Widget home;
     if (!store.signedIn) {
-      home = OnboardingFlow(store: store, kind: resolveOnboardingKind(store, signedIn: false));
+      home = OnboardingFlow(
+        store: store,
+        kind: resolveOnboardingKind(store, signedIn: false),
+        initialStep: _googleReturn == null ? 0 : 2,
+        googleReturn: _googleReturn,
+      );
     } else if (needsOnboarding(store)) {
       home = OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2);
     } else {
@@ -74,6 +83,7 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    if (_googleReturn != null) return Scaffold(backgroundColor: c.bg);
     return Scaffold(
       backgroundColor: c.bg,
       body: Center(

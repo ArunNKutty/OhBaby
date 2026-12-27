@@ -40,3 +40,13 @@ String? takeInvite() {
   saveInvite(null);
   return invite;
 }
+
+/// Which form left for Google's page, 'login' or 'signup', so the app returns
+/// to it instead of the splash. web/index.html reads the same key.
+void saveGoogleReturn(String? form) => writeTabValue('googleReturn', form);
+
+String? takeGoogleReturn() {
+  final form = readTabValue('googleReturn');
+  saveGoogleReturn(null);
+  return form;
+}

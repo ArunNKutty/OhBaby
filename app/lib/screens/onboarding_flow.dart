@@ -24,11 +24,15 @@ class OnboardingFlow extends StatefulWidget {
     required this.store,
     required this.kind,
     this.initialStep = 0,
+    this.googleReturn,
   });
 
   final FeedingStore store;
   final OnboardingKind kind;
   final int initialStep;
+
+  /// Set when Google's page just sent the parent back: see [takeGoogleReturn].
+  final String? googleReturn;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -43,10 +47,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   String? _relationship;
   DateTime? _birthDate;
   bool _obscurePassword = true;
-  bool _busy = false;
+  late bool _busy = widget.googleReturn != null;
   String? _error;
   bool _awaitingEmailVerification = false;
-  bool _credentialSignInMode = false;
+  late bool _credentialSignInMode = widget.googleReturn == 'login';
   late bool _signedInOnSetup;
   late Future<FirebaseAuthStatus> _firebase;
 
@@ -72,9 +76,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 
   Future<void> _finishGoogleRedirectIfNeeded() async {
-    final status = await _firebase;
-    if (!status.configured || status.web == null || store.signedIn) return;
-    if (displayMode() != 'standalone') return;
+    final FirebaseAuthStatus status;
+    try {
+      status = await _firebase;
+    } catch (_) {
+      _stopWaitingForGoogle('Google sign-in did not finish. Please try again.');
+      return;
+    }
+    if (!status.configured || status.web == null || store.signedIn || displayMode() != 'standalone') {
+      _stopWaitingForGoogle();
+      return;
+    }
     if (!mounted) return;
     setState(() => _busy = true);
     try {
@@ -92,6 +104,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _stopWaitingForGoogle([String? error]) {
+    if (!mounted || widget.googleReturn == null) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
   }
 
   @override
@@ -362,6 +382,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
+      if (displayMode() == 'standalone') saveGoogleReturn(_credentialSignInMode ? 'login' : 'signup');
       if (!await signInWithGoogle(store, status)) {
         setState(() => _busy = false);
         return;
@@ -372,8 +393,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         await _afterGoogleSignIn();
       }
     } on ApiException catch (e) {
+      saveGoogleReturn(null);
       setState(() => _error = e.message);
     } catch (_) {
+      saveGoogleReturn(null);
       setState(() => _error = 'Google sign-in did not finish. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);

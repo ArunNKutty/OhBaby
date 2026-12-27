@@ -79,6 +79,12 @@
     <h1>Oh baby baby!</h1>
     <p>Every feed, day and night.</p>
   </div>
+  <script>
+    // Back from Google's sign-in page: no second splash. See takeGoogleReturn in lib/platform/browser.dart.
+    try {
+      if (sessionStorage.getItem('googleReturn')) document.getElementById('boot').replaceChildren();
+    } catch (_) {}
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

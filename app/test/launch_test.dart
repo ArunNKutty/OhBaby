@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
+import 'package:baby_feed_tracker/platform/browser.dart';
 import 'helpers.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
@@ -48,6 +50,37 @@ void main() {
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.byType(OnboardingFlow), findsNothing);
   });
+
+  for (final (form, title, button) in [
+    ('login', 'Login to existing account', 'Log in'),
+    ('signup', 'Let\'s get you set up', 'Create account'),
+  ]) {
+    for (final online in [true, false]) {
+      testWidgets('back from Google to $form skips the splash and welcome, ${online ? 'online' : 'offline'}', (tester) async {
+        phoneSize(tester);
+        final store = FeedingStore();
+        await store.load();
+        final answer = Completer<http.Response>();
+        store.api = ApiClient(base: 'http://api.test', httpClient: MockClient((_) => answer.future));
+        saveGoogleReturn(form);
+
+        await tester.pumpWidget(BabyFeedTrackerApp(store: store));
+        expect(find.text('Every feed, day and night.'), findsNothing);
+        await tester.pump(Duration.zero);
+        await tester.pump(const Duration(seconds: 1)); // The spinner never settles.
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Please wait…'), findsOneWidget);
+
+        answer.complete(online
+            ? http.Response(jsonEncode({'configured': true, 'web': {}}), 200)
+            : http.Response('down', 503));
+        await tester.pumpAndSettle();
+        expect(find.text(button), findsOneWidget);
+        expect(find.textContaining('did not finish'), online ? findsNothing : findsOneWidget);
+        expect(takeGoogleReturn(), isNull, reason: 'the next launch shows its splash');
+      });
+    }
+  }
 
   testWidgets('splash waits for on-device storage before choosing', (tester) async {
     final store = FeedingStore(storageReady: false);

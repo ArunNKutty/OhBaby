@@ -17,29 +17,29 @@ const somethingElse = 'Something else';
 const sleep = 'Sleep';
 
 const routinePresets = [
-  Preset(sleep, Icons.bedtime_outlined),
-  Preset('Bath', Icons.bathtub_outlined),
-  Preset('Nail trim', Icons.content_cut),
-  Preset('Play time', Icons.toys_outlined),
-  Preset('Story time', Icons.menu_book_outlined),
-  Preset('Tummy time', Icons.child_care),
-  Preset('Vitamin or probiotic', Icons.medication_outlined),
-  Preset('Walk or outdoor time', Icons.park_outlined),
+  Preset(sleep, Icons.bedtime_rounded),
+  Preset('Bath', Icons.bathtub_rounded),
+  Preset('Nail trim', Icons.content_cut_rounded),
+  Preset('Play time', Icons.toys_rounded),
+  Preset('Story time', Icons.menu_book_rounded),
+  Preset('Tummy time', Icons.child_care_rounded),
+  Preset('Vitamin or probiotic', Icons.medication_rounded),
+  Preset('Walk or outdoor time', Icons.park_rounded),
 ];
 
 const medicinePresets = [
-  Preset('Medicine', Icons.medication_liquid_outlined),
-  Preset('Vaccine', Icons.vaccines_outlined),
+  Preset('Medicine', Icons.medication_liquid_rounded),
+  Preset('Vaccine', Icons.vaccines_rounded),
 ];
 
 const measurementPresets = [
-  Preset('Weight', Icons.monitor_weight_outlined, units: ['kg', 'g', 'lb']),
-  Preset('Height', Icons.height, units: ['cm', 'in']),
-  Preset('Head size', Icons.face_outlined, units: ['cm', 'in']),
-  Preset('Temperature', Icons.thermostat, units: ['°C', '°F']),
+  Preset('Weight', Icons.monitor_weight_rounded, units: ['kg', 'g', 'lb']),
+  Preset('Height', Icons.height_rounded, units: ['cm', 'in']),
+  Preset('Head size', Icons.face_rounded, units: ['cm', 'in']),
+  Preset('Temperature', Icons.thermostat_rounded, units: ['°C', '°F']),
 ];
 
-const otherPresets = [Preset('Baby first', Icons.star_outline)];
+const otherPresets = [Preset('Baby first', Icons.star_rounded)];
 
 const doseUnits = ['ml', 'mg', 'drops', 'tablet', 'sachet'];
 

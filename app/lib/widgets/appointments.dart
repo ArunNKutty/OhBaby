@@ -49,7 +49,7 @@ class AppointmentBanner extends StatelessWidget {
                   style: const TextStyle(fontSize: 14),
                 ),
               ),
-              IconButton(tooltip: 'Dismiss', onPressed: onDismiss, icon: Icon(Icons.close, size: 20, color: c.muted)),
+              IconButton(tooltip: 'Dismiss', onPressed: onDismiss, icon: Icon(Icons.close_rounded, size: 20, color: c.muted)),
             ],
           ),
         ),
@@ -101,7 +101,7 @@ class AppointmentRow extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.edit_note, size: 16, color: c.muted),
+                          Icon(Icons.edit_note_rounded, size: 16, color: c.muted),
                           const SizedBox(width: 6),
                           Expanded(child: Text(a.visitNotes, maxLines: 2, overflow: TextOverflow.ellipsis, style: muted)),
                         ],
@@ -112,7 +112,7 @@ class AppointmentRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, color: c.muted),
+            Icon(Icons.chevron_right_rounded, color: c.muted),
           ],
         ),
       ),

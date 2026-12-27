@@ -204,7 +204,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     dimension: 20,
                                     child: CircularProgressIndicator(strokeWidth: 2, color: c.onPrimary),
                                   )
-                                : const Icon(Icons.login),
+                                : const Icon(Icons.login_rounded),
                             label: const Text('Continue with Google'),
                           ),
                           const SizedBox(height: 12),

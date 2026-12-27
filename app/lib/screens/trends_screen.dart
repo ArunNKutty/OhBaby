@@ -142,13 +142,13 @@ class _TrendsScreenState extends State<TrendsScreen> {
                           ),
                         ),
                         RoundIconButton(
-                          icon: Icons.chevron_left,
+                          icon: Icons.chevron_left_rounded,
                           tooltip: 'Previous ${period.noun}',
                           onPressed: () => setState(() => _start = prevStart),
                         ),
                         const SizedBox(width: 6),
                         RoundIconButton(
-                          icon: Icons.chevron_right,
+                          icon: Icons.chevron_right_rounded,
                           tooltip: 'Next ${period.noun}',
                           onPressed: isCurrent ? null : () => setState(() => _start = period.shift(start, 1)),
                         ),
@@ -294,7 +294,7 @@ class _MetricRow extends StatelessWidget {
             ),
             Sparkline(values: spark, color: c.tintFor(metric.type).line),
             const SizedBox(width: 8),
-            Icon(Icons.chevron_right, color: c.ink),
+            Icon(Icons.chevron_right_rounded, color: c.ink),
           ],
         ),
       ),
@@ -351,13 +351,13 @@ class _MeasurementRow extends StatelessWidget {
     final change = m.change == null ? count : '${formatChange(m.change!, m.unit)} since ${DateFormat('d MMM').format(m.previous!.at)} · $count';
     final recent = m.readings.length > 10 ? m.readings.sublist(m.readings.length - 10) : m.readings;
     return _InfoRow(
-      icon: TypeIcon(EntryType.other, icon: presetIcon(m.title, iconFor(EntryType.other))),
+      icon: TypeIcon(EntryType.other, icon: presetIcon(m.title, iconFor(EntryType.other)), kind: OtherKind.of(m.title)),
       title: m.title,
       value: '${number(m.latest.value)}$unit',
       detail: change,
       trailing: recent.length < 2
           ? null
-          : Sparkline(values: [for (final r in recent) r.value], color: context.colors.tint(TintKind.other).line, fromZero: false),
+          : Sparkline(values: [for (final r in recent) r.value], color: context.colors.tint(TintKind.measurement).line, fromZero: false),
     );
   }
 }
@@ -437,7 +437,7 @@ class _DayRow extends StatelessWidget {
                       ? DaySummary(totals: t, oneLine: true)
                       : Text(n == 1 ? '1 entry' : '$n entries', style: TextStyle(color: c.ink, fontSize: 16)),
             ),
-            Icon(Icons.chevron_right, color: c.muted),
+            Icon(Icons.chevron_right_rounded, color: c.muted),
           ],
         ),
       ),
@@ -529,7 +529,7 @@ class _MetricChartSheetState extends State<MetricChartSheet> {
             padding: const EdgeInsets.fromLTRB(4, 8, 52, 8),
             child: Row(
               children: [
-                IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: Icon(Icons.close, color: c.ink)),
+                IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: Icon(Icons.close_rounded, color: c.ink)),
                 Expanded(child: Text(metric.label, textAlign: TextAlign.center, style: textTheme.headlineSmall)),
               ],
             ),

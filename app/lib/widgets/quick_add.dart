@@ -11,7 +11,7 @@ import 'common.dart';
 
 /// One button in Quick add.
 class _Quick {
-  const _Quick(this.action, this.type, this.title, this.subtitle, this.onTap, {this.icon});
+  const _Quick(this.action, this.type, this.title, this.subtitle, this.onTap, {this.icon, this.kind = OtherKind.other});
 
   final QuickAction action;
   final EntryType type;
@@ -19,6 +19,7 @@ class _Quick {
   final String subtitle;
   final VoidCallback onTap;
   final IconData? icon;
+  final OtherKind kind;
 }
 
 /// The row of quick-add buttons on Today, most used first. Each can be closed,
@@ -76,9 +77,9 @@ class QuickAdd extends StatelessWidget {
           icon: presetIcon(routine, iconFor(EntryType.routine))),
       QuickAction.measurement => _Quick(
           action, EntryType.other, 'Measurement', 'Weight, height…', () => open(EntryType.other, kind: OtherKind.measurement),
-          icon: kindIcon(OtherKind.measurement)),
+          icon: kindIcon(OtherKind.measurement), kind: OtherKind.measurement),
       QuickAction.medicine => _Quick(action, EntryType.other, 'Medicine', 'Dose or vaccine', () => open(EntryType.other, kind: OtherKind.medicine),
-          icon: kindIcon(OtherKind.medicine)),
+          icon: kindIcon(OtherKind.medicine), kind: OtherKind.medicine),
     };
   }
 
@@ -99,10 +100,10 @@ class QuickAdd extends StatelessWidget {
             for (final q in hidden)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                leading: TypeIcon(q.type, size: 36, icon: q.icon),
+                leading: TypeIcon(q.type, size: 36, icon: q.icon, kind: q.kind),
                 title: Text(q.title, style: Theme.of(context).textTheme.titleMedium),
                 subtitle: Text(q.subtitle),
-                trailing: Icon(Icons.add, color: context.colors.ink),
+                trailing: Icon(Icons.add_rounded, color: context.colors.ink),
                 onTap: () => Navigator.pop(context, q.action),
               ),
           ],
@@ -137,7 +138,7 @@ class QuickAdd extends StatelessWidget {
               tooltip: 'Add a quick button (${hidden.length} closed)',
               onPressed: () => _addBack(context, hidden),
               style: IconButton.styleFrom(backgroundColor: c.card, foregroundColor: c.ink, fixedSize: const Size.square(56)),
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
             ),
         ],
       ),
@@ -175,7 +176,7 @@ class _QuickButton extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
                   child: Row(
                     children: [
-                      TypeIcon(quick.type, size: 36, icon: quick.icon),
+                      TypeIcon(quick.type, size: 36, icon: quick.icon, kind: quick.kind),
                       const SizedBox(width: 10),
                       ConstrainedBox(
                         // A routine can have a long name of its own.
@@ -201,7 +202,7 @@ class _QuickButton extends StatelessWidget {
               color: c.muted,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 36, height: 48),
-              icon: const Icon(Icons.close),
+              icon: const Icon(Icons.close_rounded),
             ),
           ],
         ),

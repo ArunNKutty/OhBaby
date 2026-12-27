@@ -102,7 +102,7 @@ class _FamilyCardState extends State<FamilyCard> {
                     onTap: invite.code == null ? () => _revoke(invite) : () => _invite(invite),
                     trailing: IconButton(
                       tooltip: invite.code == null ? 'Remove access' : 'Cancel invite',
-                      icon: const Icon(Icons.person_remove_outlined, size: 20),
+                      icon: const Icon(Icons.person_remove_rounded, size: 20),
                       onPressed: () => _revoke(invite),
                     ),
                   ),
@@ -111,7 +111,7 @@ class _FamilyCardState extends State<FamilyCard> {
         ),
         if (!member) ...[
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: _invite, icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite someone')),
+          FilledButton.icon(onPressed: _invite, icon: const Icon(Icons.person_add_alt_1_rounded), label: const Text('Invite someone')),
           TextButton(onPressed: _join, child: const Text('Got an invite? Join a family')),
         ],
       ]),
@@ -141,7 +141,7 @@ class _FamilyCardState extends State<FamilyCard> {
               decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(6)),
               child: Text(badge, style: text.bodySmall),
             ),
-            if (trailing != null) trailing else if (onTap != null) const Icon(Icons.chevron_right, size: 18),
+            if (trailing != null) trailing else if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 18),
           ]),
         ),
       ),

@@ -78,10 +78,10 @@ Future<void> showAddEntry(BuildContext context, FeedingStore store) async {
             for (final (type, kind, title, subtitle) in _choices)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-                leading: TypeIcon(type, icon: kindIcon(kind)),
+                leading: TypeIcon(type, icon: kindIcon(kind), kind: kind),
                 title: Text(title, style: Theme.of(context).textTheme.titleMedium),
                 subtitle: Text(subtitle),
-                trailing: Icon(Icons.chevron_right, color: c.ink),
+                trailing: Icon(Icons.chevron_right_rounded, color: c.ink),
                 onTap: () => Navigator.pop(context, (type, kind)),
               ),
             const SizedBox(height: 12),

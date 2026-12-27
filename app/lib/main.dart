@@ -17,7 +17,7 @@ Future<void> main() async {
   captureInvite();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(['TeX Gyre Heros'], await rootBundle.loadString('assets/fonts/GUST-FONT-LICENSE.txt'));
+    yield LicenseEntryWithLineBreaks(['Google Sans'], await rootBundle.loadString('assets/fonts/GoogleSans-OFL.txt'));
     yield LicenseEntryWithLineBreaks(['Nunito'], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
   final store = FeedingStore(storageReady: false);

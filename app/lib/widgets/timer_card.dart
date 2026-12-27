@@ -68,7 +68,7 @@ class TimerCard extends StatelessWidget {
               IconButton(
                 tooltip: timer.hasTime ? 'Discard' : 'Cancel',
                 onPressed: () => _discard(context),
-                icon: Icon(Icons.close, color: c.muted),
+                icon: Icon(Icons.close_rounded, color: c.muted),
               ),
             ],
           ),
@@ -144,7 +144,7 @@ class _TimerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = running ? c.onPrimary : c.ink;
-    final icon = Icon(running ? Icons.pause : Icons.play_arrow, size: 20, color: color);
+    final icon = Icon(running ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 20, color: color);
     return Semantics(
       container: true,
       button: true,

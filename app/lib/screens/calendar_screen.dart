@@ -72,7 +72,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 backgroundColor: c.primary,
                 foregroundColor: c.onPrimary,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add_rounded),
                 label: const Text('Add appointment', style: TextStyle(fontSize: 16)),
               )
             : const SizedBox.shrink(),
@@ -256,9 +256,9 @@ class _MonthGrid extends StatelessWidget {
           children: [
             const SizedBox(width: 6),
             Expanded(child: Text(DateFormat('MMMM yyyy').format(month), style: Theme.of(context).textTheme.titleLarge)),
-            RoundIconButton(icon: Icons.chevron_left, tooltip: 'Previous month', size: 40, onPressed: () => onBrowse(-1)),
+            RoundIconButton(icon: Icons.chevron_left_rounded, tooltip: 'Previous month', size: 40, onPressed: () => onBrowse(-1)),
             const SizedBox(width: 8),
-            RoundIconButton(icon: Icons.chevron_right, tooltip: 'Next month', size: 40, onPressed: () => onBrowse(1)),
+            RoundIconButton(icon: Icons.chevron_right_rounded, tooltip: 'Next month', size: 40, onPressed: () => onBrowse(1)),
           ],
         ),
         const SizedBox(height: 12),

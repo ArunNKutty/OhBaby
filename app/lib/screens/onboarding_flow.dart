@@ -67,12 +67,38 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   void initState() {
     super.initState();
     _signedInOnSetup = store.signedIn;
-    _firebase = store.api?.firebaseStatus() ??
-        Future.value(const FirebaseAuthStatus(configured: false, missing: [], setup: []));
+    _firebase = _loadFirebase();
+    if (widget.googleReturn == 'signup') {
+      final savedName = readTabValue('googleReturnName');
+      final savedRelationship = readTabValue('googleReturnRelationship');
+      if (savedName != null && savedName.isNotEmpty) _parentName.text = savedName;
+      if (savedRelationship != null && savedRelationship.isNotEmpty) _relationship = savedRelationship;
+      writeTabValue('googleReturnName', null);
+      writeTabValue('googleReturnRelationship', null);
+    }
     if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
       _step = 2;
     }
     unawaited(_finishGoogleRedirectIfNeeded());
+  }
+
+  void _clearGoogleReturn() {
+    saveGoogleReturn(null);
+    writeTabValue('googleReturnName', null);
+    writeTabValue('googleReturnRelationship', null);
+  }
+
+  Future<FirebaseAuthStatus> _loadFirebase() =>
+      store.api?.firebaseStatus() ??
+      Future.value(const FirebaseAuthStatus(configured: false, missing: [], setup: []));
+
+  /// Asks again only after a failure: browsers block a popup that opens late.
+  Future<FirebaseAuthStatus> _status() async {
+    try {
+      return await _firebase;
+    } catch (_) {
+      return _firebase = _loadFirebase();
+    }
   }
 
   Future<void> _finishGoogleRedirectIfNeeded() async {
@@ -233,7 +259,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      final status = await _firebase;
+      final status = await _status();
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
@@ -270,7 +296,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      final status = await _firebase;
+      final status = await _status();
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
@@ -300,7 +326,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      final status = await _firebase;
+      final status = await _status();
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
@@ -378,11 +404,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      final status = await _firebase;
+      final status = await _status();
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }
-      if (displayMode() == 'standalone') saveGoogleReturn(_credentialSignInMode ? 'login' : 'signup');
+      if (displayMode() == 'standalone') {
+        saveGoogleReturn(_credentialSignInMode ? 'login' : 'signup');
+        if (!_credentialSignInMode) {
+          writeTabValue('googleReturnName', _parentName.text.trim());
+          writeTabValue('googleReturnRelationship', _relationship);
+        }
+      }
       if (!await signInWithGoogle(store, status)) {
         setState(() => _busy = false);
         return;
@@ -393,10 +425,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         await _afterGoogleSignIn();
       }
     } on ApiException catch (e) {
-      saveGoogleReturn(null);
+      _clearGoogleReturn();
       setState(() => _error = e.message);
     } catch (_) {
-      saveGoogleReturn(null);
+      _clearGoogleReturn();
       setState(() => _error = 'Google sign-in did not finish. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -413,7 +445,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     try {
-      final status = await _firebase;
+      final status = await _status();
       if (!status.configured || status.web == null) {
         throw ApiException('Sign-in is not set up on this server yet.');
       }

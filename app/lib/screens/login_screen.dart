@@ -109,15 +109,24 @@ class _LoginScreenState extends State<LoginScreen> {
     final recovery = widget.recovery;
     final redirect = recovery != null && displayMode() == 'standalone';
     try {
-      if (redirect) saveRecovery(recovery.encode());
+      if (redirect) {
+        saveRecovery(recovery.encode());
+        saveGoogleReturn('login');
+      }
       // False means the page is on its way to Google; it signs in on return.
       if (!await signInWithGoogle(store, status, recovery: recovery)) return;
       _openLog();
     } on ApiException catch (e) {
-      if (redirect) takeRecovery();
+      if (redirect) {
+        takeRecovery();
+        saveGoogleReturn(null);
+      }
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (redirect) takeRecovery();
+      if (redirect) {
+        takeRecovery();
+        saveGoogleReturn(null);
+      }
       if (mounted) setState(() => _error = 'Google sign-in did not finish. Please try again.');
     } finally {
       if (mounted) setState(() => _signingIn = false);

@@ -1,6 +1,8 @@
+import '../platform/browser.dart';
 import '../sync/api_client.dart';
 
 Future<String?> signInWithGoogleFirebase(FirebaseWebConfig config) async {
+  if (displayMode() == 'standalone') return null;
   throw ApiException('Sign in with Google runs in the browser.');
 }
 

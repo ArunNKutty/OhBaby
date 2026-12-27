@@ -26,7 +26,8 @@ Future<bool> openEntrySheet(
     EntryType.diaper => DiaperSheet(store: store, existing: existing),
     EntryType.routine || EntryType.other => LabelledSheet(store: store, type: type, existing: existing, only: only),
   };
-  return showEntrySheet(context, sheet);
+  final timed = type == EntryType.breast || type == EntryType.pump;
+  return showEntrySheet(context, sheet, swipeToClose: existing != null || !timed || !otherTimerCounts(store, type));
 }
 
 const _choices = [

@@ -10,6 +10,12 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'entry_sheet_scaffold.dart';
 
+/// Whether a feed is being timed while [type] is pumping, or the other way round.
+bool otherTimerCounts(FeedingStore store, EntryType type) {
+  final stored = store.liveTimer;
+  return stored != null && stored.type != type && stored.hasTime;
+}
+
 /// Shared by the breastfeeding and pumping sheets: a [LiveTimer] that is kept
 /// in the store while a new entry is being timed, so it survives the app
 /// closing, and a one-second repaint while it runs.
@@ -25,10 +31,16 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
 
   /// A new entry keeps its timer in the store; editing one does not. The store
   /// holds one timer, so a sheet never replaces one counting for the other kind.
-  bool get persist {
-    final stored = store.liveTimer;
-    return existing == null && (stored == null || stored.type == timerType || !stored.hasTime);
-  }
+  bool get persist => existing == null && !otherTimerCounts(store, timerType);
+
+  /// Asks before back or a tap outside drops a timer only this sheet has.
+  Widget guard(Widget sheet) => PopScope(
+        canPop: existing != null || persist || !timer.hasTime,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) close();
+        },
+        child: sheet,
+      );
 
   DateTime get now => store.now();
 
@@ -251,7 +263,7 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
       );
     }
 
-    return EntrySheetScaffold(
+    return guard(EntrySheetScaffold(
       title: 'Breastfeeding',
       tint: TintKind.feed,
       error: error,
@@ -287,7 +299,7 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
         ),
         NotesField(controller: notes),
       ],
-    );
+    ));
   }
 }
 
@@ -354,7 +366,7 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
           change();
           error = null;
         });
-    return EntrySheetScaffold(
+    return guard(EntrySheetScaffold(
       title: 'Pumping',
       tint: TintKind.pump,
       error: error,
@@ -390,6 +402,6 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
           SheetRow(label: 'Total amount', trailing: AmountStepper(value: totalMl, step: 10, onChanged: (v) => amountChanged(() => totalMl = v))),
         NotesField(controller: notes),
       ],
-    );
+    ));
   }
 }

@@ -26,7 +26,6 @@ Future<void> pumpApp(WidgetTester tester, FeedingStore store) async {
 Future<void> showQuickAdd(WidgetTester tester, String text) async {
   await tester.ensureVisible(find.text(text));
   await tester.pumpAndSettle();
-  await tester.pumpAndSettle();
 }
 
 /// Lets a snackbar run out by itself.
@@ -183,9 +182,20 @@ void main() {
     await tap(find.text('Pumping'));
     await tap(find.text('Start timer'));
     clock.advance(const Duration(minutes: 3));
-    await tap(find.byTooltip('Close'));
-    await tap(find.text('Keep timer'));
-    expect(find.text('Stop timer'), findsOneWidget, reason: 'there is no room to keep it outside the sheet');
+    for (final leave in [
+      () => tap(find.byTooltip('Close')),
+      () => tester.binding.handlePopRoute(),
+      () => tester.tapAt(const Offset(195, 10)),
+    ]) {
+      await leave();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tap(find.text('Keep timer'));
+      expect(find.text('Stop timer'), findsOneWidget, reason: 'there is no room to keep it outside the sheet');
+    }
+    await tester.fling(find.text('Pumping').last, const Offset(0, 600), 2000);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Stop timer'), findsOneWidget);
     await tap(find.text('Save'));
     expect(store.entries.single.type, EntryType.pump);
     expect(store.liveTimer!.type, EntryType.breast);

@@ -109,4 +109,25 @@ void main() {
     store.setSyncing(true);
     expect(syncLeftAccountUnknown(store), isTrue);
   });
+
+  testWidgets('a failed sync keeps a signed-in parent off the baby step', (tester) async {
+    phoneSize(tester);
+    final store = await newStore(onboardingComplete: false);
+    store.api = ApiClient(
+        httpClient: MockClient((request) async => http.Response(
+            jsonEncode(request.url.path.endsWith('/status') ? {'configured': true, 'web': {}} : {}), 200)));
+    store.performSync = () async => store.setSyncResult(error: 'offline');
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2),
+    ));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Dad'));
+    await tester.tap(find.text('Dad'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('offline'), findsOneWidget);
+    expect(find.text('Baby\'s name'), findsNothing);
+  });
 }

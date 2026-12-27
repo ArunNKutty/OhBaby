@@ -79,8 +79,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     setState(() => _busy = true);
     try {
       if (await completeRedirectSignIn(store, status)) {
-        // Before anything can fail: a signed-in parent must not get the sign-up form.
-        _signedInOnSetup = true;
         if (_parentName.text.trim().isNotEmpty && _relationship != null) {
           await _afterGoogleSignIn();
         } else {
@@ -107,7 +105,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   int get _maxStep => onboardingStepCount(widget.kind) - 1;
 
-  bool get _showCredentials => !_signedInOnSetup && widget.kind != OnboardingKind.returningUser;
+  // A parent already signed in (the sync then failed) never gets "Create account";
+  // the log in form stays, so they can retry.
+  bool get _showCredentials =>
+      !_signedInOnSetup && (_credentialSignInMode || !store.signedIn) && widget.kind != OnboardingKind.returningUser;
 
   void _back() {
     if (_step == 0) return;

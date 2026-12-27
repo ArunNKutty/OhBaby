@@ -625,11 +625,11 @@ class _WelcomeStep extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: const [
-            _FeaturePill('Feeds', Icons.favorite_border_rounded, Color(0xFFE8CFC0)),
-            _FeaturePill('Pumping', Icons.water_drop_rounded, Color(0xFFC9DAE5)),
-            _FeaturePill('Diapers', Icons.baby_changing_station_rounded, Color(0xFFCBDFD8)),
-            _FeaturePill('Sleep', Icons.bedtime_rounded, Color(0xFFDDD5EA)),
-            _FeaturePill('Growth', Icons.straighten_rounded, Color(0xFFE4E0CC)),
+            _FeaturePill('Feeds', Icons.favorite_border_rounded, TintKind.feed),
+            _FeaturePill('Pumping', Icons.water_drop_rounded, TintKind.pump),
+            _FeaturePill('Diapers', Icons.baby_changing_station_rounded, TintKind.diaper),
+            _FeaturePill('Sleep', Icons.bedtime_rounded, TintKind.routine),
+            _FeaturePill('Growth', Icons.straighten_rounded, TintKind.measurement),
           ],
         ),
       ],
@@ -642,7 +642,7 @@ class _FeaturePill extends StatelessWidget {
 
   final String label;
   final IconData icon;
-  final Color tint;
+  final TintKind tint;
 
   @override
   Widget build(BuildContext context) {
@@ -652,7 +652,7 @@ class _FeaturePill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(radius: 14, backgroundColor: tint, child: Icon(icon, size: 16)),
+          CircleAvatar(radius: 14, backgroundColor: AppColors.light.tint(tint).bg, child: Icon(icon, size: 16)),
           const SizedBox(width: 8),
           Text(label),
         ],
@@ -684,12 +684,12 @@ class _DayNightStep extends StatelessWidget {
           mainAxisSpacing: 12,
           childAspectRatio: 1.1,
           children: const [
-            _FeatureCard('One-tap logging', Icons.touch_app_rounded, Color(0xFFE8CFC0)),
-            _FeatureCard('Your day at a glance', Icons.view_day_rounded, Color(0xFFC9DAE5)),
-            _FeatureCard('Rhythms and trends', Icons.show_chart_rounded, Color(0xFFDDD5EA)),
-            _FeatureCard('Check-up reminders', Icons.event_rounded, Color(0xFFCBDFD8)),
-            _FeatureCard('Health passport', Icons.verified_user_rounded, Color(0xFFEBD3D6)),
-            _FeatureCard('Share with family', Icons.group_add_rounded, Color(0xFFE4E0CC)),
+            _FeatureCard('One-tap logging', Icons.touch_app_rounded, TintKind.feed),
+            _FeatureCard('Your day at a glance', Icons.view_day_rounded, TintKind.pump),
+            _FeatureCard('Rhythms and trends', Icons.show_chart_rounded, TintKind.routine),
+            _FeatureCard('Check-up reminders', Icons.event_rounded, TintKind.diaper),
+            _FeatureCard('Health passport', Icons.verified_user_rounded, TintKind.medicine),
+            _FeatureCard('Share with family', Icons.group_add_rounded, TintKind.measurement),
           ],
         ),
       ],
@@ -698,17 +698,17 @@ class _DayNightStep extends StatelessWidget {
 }
 
 class _FeatureCard extends StatelessWidget {
-  const _FeatureCard(this.title, this.icon, this.bg);
+  const _FeatureCard(this.title, this.icon, this.tint);
 
   final String title;
   final IconData icon;
-  final Color bg;
+  final TintKind tint;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: AppColors.light.tint(tint).bg, borderRadius: BorderRadius.circular(20)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -41,7 +41,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
-    - assets/fonts/GUST-FONT-LICENSE.txt
+    - assets/fonts/GoogleSans-OFL.txt
     - assets/fonts/OFL.txt
     # Fixed weights of Nunito for the PDF, which cannot use a variable font:
     # fonttools varLib.instancer Nunito.ttf wght=400 (and 700).
@@ -51,10 +51,13 @@ flutter:
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito.ttf
-    - family: Heros
+    # Fixed weights of Google Sans, from google/fonts ofl/googlesans:
+    # fonttools varLib.instancer 'GoogleSans[GRAD,opsz,wght].ttf' wght=400 opsz=18 GRAD=0 (and 500, 700),
+    # then pyftsubset to Latin, Greek, Cyrillic and symbols.
+    - family: Google Sans
       fonts:
-        - asset: assets/fonts/TeXGyreHeros-Regular.otf
-        - asset: assets/fonts/TeXGyreHeros-Bold.otf
+        - asset: assets/fonts/GoogleSans-Regular.ttf
+        - asset: assets/fonts/GoogleSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/GoogleSans-Bold.ttf
           weight: 700
-        - asset: assets/fonts/TeXGyreHeros-Italic.otf
-          style: italic

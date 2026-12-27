@@ -136,7 +136,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
               padding: const EdgeInsets.fromLTRB(4, 8, 20, 12),
               child: Row(
                 children: [
-                  IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context, false), icon: Icon(Icons.close, color: c.ink)),
+                  IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context, false), icon: Icon(Icons.close_rounded, color: c.ink)),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(existing == null ? 'New appointment' : 'Edit appointment', style: textTheme.headlineSmall),
@@ -194,7 +194,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
                       padding: const EdgeInsets.only(top: 16),
                       child: TextButton.icon(
                         onPressed: busy ? null : _delete,
-                        icon: const Icon(Icons.delete_outline),
+                        icon: const Icon(Icons.delete_outline_rounded),
                         label: const Text('Delete appointment'),
                       ),
                     ),
@@ -275,7 +275,7 @@ class _VisitNotes extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.edit_note, color: c.ink),
+              Icon(Icons.edit_note_rounded, color: c.ink),
               const SizedBox(width: 8),
               Text('Visit notes', style: Theme.of(context).textTheme.titleMedium),
             ],

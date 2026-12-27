@@ -149,7 +149,7 @@ class _PassportScreenState extends State<PassportScreen> {
                         rows: [
                           for (final m in p.measurements)
                             _Row(
-                              icon: presetIcon(m.title, Icons.straighten),
+                              icon: presetIcon(m.title, Icons.straighten_rounded),
                               title: m.title,
                               subtitle: [
                                 date.format(m.latest.at),
@@ -164,7 +164,7 @@ class _PassportScreenState extends State<PassportScreen> {
                         empty: 'No vaccines logged yet.',
                         rows: [
                           for (final e in p.vaccines)
-                            _Row(icon: Icons.vaccines_outlined, title: vaccineName(e), trailing: date.format(e.start)),
+                            _Row(icon: Icons.vaccines_rounded, title: vaccineName(e), trailing: date.format(e.start)),
                         ],
                       ),
                       _Section(
@@ -173,7 +173,7 @@ class _PassportScreenState extends State<PassportScreen> {
                         rows: [
                           for (final m in p.medicines)
                             _Row(
-                              icon: Icons.medication_liquid_outlined,
+                              icon: Icons.medication_liquid_rounded,
                               title: m.name,
                               subtitle: m.count == 1 ? 'Once' : '${m.count} times since ${short(m.first)}',
                               trailing: 'Last ${short(m.last)}',
@@ -204,7 +204,7 @@ class _PassportScreenState extends State<PassportScreen> {
                         rows: [
                           for (final a in p.averages)
                             _Row(
-                              icon: a.type == null ? Icons.restaurant : iconFor(a.type!),
+                              icon: a.type == null ? Icons.restaurant_rounded : iconFor(a.type!),
                               title: a.label,
                               subtitle: a.detail,
                               trailing: a.value,
@@ -225,7 +225,7 @@ class _PassportScreenState extends State<PassportScreen> {
                         child: Builder(
                           builder: (button) => FilledButton.icon(
                             onPressed: _sharing ? null : () => _share(button),
-                            icon: const Icon(Icons.ios_share),
+                            icon: const Icon(Icons.ios_share_rounded),
                             label: const Text('Share'),
                           ),
                         ),
@@ -233,7 +233,7 @@ class _PassportScreenState extends State<PassportScreen> {
                       const SizedBox(width: 10),
                       OutlinedButton.icon(
                         onPressed: () => _copy(_passport()),
-                        icon: const Icon(Icons.copy, size: 20),
+                        icon: const Icon(Icons.content_copy_rounded, size: 20),
                         label: const Text('Copy'),
                       ),
                     ],

@@ -64,7 +64,7 @@ class EntrySheetScaffold extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
             child: Row(
               children: [
-                IconButton(tooltip: 'Close', onPressed: onClose, icon: Icon(Icons.close, color: c.ink)),
+                IconButton(tooltip: 'Close', onPressed: onClose, icon: Icon(Icons.close_rounded, color: c.ink)),
                 Expanded(
                   child: Text(
                     title,
@@ -253,7 +253,7 @@ class _AmountStepperState extends State<AmountStepper> {
         IconButton(
           tooltip: 'Less',
           onPressed: widget.value <= 0 ? null : () => _step(widget.value - widget.step),
-          icon: Icon(Icons.remove, color: c.ink),
+          icon: Icon(Icons.remove_rounded, color: c.ink),
         ),
         SizedBox(
           width: 88,
@@ -276,7 +276,7 @@ class _AmountStepperState extends State<AmountStepper> {
             onSubmitted: _commit,
           ),
         ),
-        RoundIconButton(icon: Icons.add, tooltip: 'More', size: 40, onPressed: () => _step(widget.value + widget.step)),
+        RoundIconButton(icon: Icons.add_rounded, tooltip: 'More', size: 40, onPressed: () => _step(widget.value + widget.step)),
       ],
     );
   }
@@ -354,7 +354,7 @@ class PresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilterChip(
-      avatar: Icon(icon, size: 18, color: context.colors.ink),
+      avatar: Icon(icon, size: 18, color: selected ? context.colors.onPrimary : context.colors.ink),
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),

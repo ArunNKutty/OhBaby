@@ -268,7 +268,7 @@ class _TodayScreenState extends State<TodayScreen> {
                                     alignment: Alignment.centerRight,
                                     padding: const EdgeInsets.only(right: 16),
                                     decoration: BoxDecoration(color: context.colors.danger, borderRadius: BorderRadius.circular(12)),
-                                    child: const Icon(Icons.delete_outline, color: Colors.white),
+                                    child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
                                   ),
                                   onDismissed: (_) => _swiped(entries[i]),
                                   child: TimelineRow(
@@ -431,9 +431,9 @@ class _DayHeader extends StatelessWidget {
             ],
           ),
         ),
-        RoundIconButton(icon: Icons.chevron_left, tooltip: 'Previous day', onPressed: onPrevious),
+        RoundIconButton(icon: Icons.chevron_left_rounded, tooltip: 'Previous day', onPressed: onPrevious),
         const SizedBox(width: 6),
-        RoundIconButton(icon: Icons.chevron_right, tooltip: 'Next day', onPressed: onNext),
+        RoundIconButton(icon: Icons.chevron_right_rounded, tooltip: 'Next day', onPressed: onNext),
       ],
     );
   }

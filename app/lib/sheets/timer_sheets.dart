@@ -159,7 +159,7 @@ class _Clock extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(formatClock(time), style: TextStyle(fontSize: 38, color: c.ink, fontFeatures: const [FontFeature.tabularFigures()])),
-              IconButton(tooltip: editLabel, onPressed: onEdit, icon: Icon(Icons.edit, size: 20, color: c.ink)),
+              IconButton(tooltip: editLabel, onPressed: onEdit, icon: Icon(Icons.edit_rounded, size: 20, color: c.ink)),
             ],
           ),
         ),

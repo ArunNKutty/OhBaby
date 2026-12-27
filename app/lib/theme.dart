@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'models/entry.dart';
+import 'models/trends.dart';
 
 /// One tinted colour pair: the circle or header behind an icon, the icon on
 /// it, and a deeper line colour for sparklines and charts.
@@ -13,14 +14,18 @@ class Tint {
 }
 
 /// The colour groups entries are drawn in.
-enum TintKind { feed, pump, diaper, routine, other }
+enum TintKind { feed, pump, diaper, routine, medicine, measurement, other }
 
-TintKind tintKindOf(EntryType type) => switch (type) {
+TintKind tintKindOf(EntryType type, [OtherKind kind = OtherKind.other]) => switch (type) {
       EntryType.breast || EntryType.bottle || EntryType.breastMilk => TintKind.feed,
       EntryType.pump => TintKind.pump,
       EntryType.diaper => TintKind.diaper,
       EntryType.routine => TintKind.routine,
-      EntryType.other => TintKind.other,
+      EntryType.other => switch (kind) {
+          OtherKind.medicine => TintKind.medicine,
+          OtherKind.measurement => TintKind.measurement,
+          OtherKind.other => TintKind.other,
+        },
     };
 
 /// The app's colours for one brightness. Read with `context.colors`.
@@ -72,19 +77,21 @@ class AppColors extends ThemeExtension<AppColors> {
     panel: Color(0xFFF6F4F1),
     card: Colors.white,
     ink: Color(0xFF263241),
-    muted: Color(0xFF5E6873),
-    pill: Color(0xFFEFEDE8),
-    divider: Color(0xFFE2E0DA),
-    primary: Color(0xFF3D5A73),
+    muted: Color(0xFF5C6570),
+    pill: Color(0xFFF1EFEA),
+    divider: Color(0xFFE2DFD8),
+    primary: Color(0xFF5962A4),
     onPrimary: Colors.white,
-    selected: Color(0xFFB9CCD9),
+    selected: Color(0xFFDDDFEF),
     danger: Color(0xFFA33A2E),
     tints: {
-      TintKind.feed: Tint(Color(0xFFEACFC0), Color(0xFF5E3A2C), Color(0xFF8A6150)),
-      TintKind.pump: Tint(Color(0xFFCCDCE3), Color(0xFF2F4A5C), Color(0xFF4F6F86)),
-      TintKind.diaper: Tint(Color(0xFFCFE0DA), Color(0xFF2F5D50), Color(0xFF4F8A73)),
-      TintKind.routine: Tint(Color(0xFFDCD6EA), Color(0xFF4A3F6B), Color(0xFF6E5FA0)),
-      TintKind.other: Tint(Color(0xFFEFEDE8), Color(0xFF263241), Color(0xFF3D5A73)),
+      TintKind.feed: Tint(Color(0xFFE8CFC0), Color(0xFF263241), Color(0xFF8E6A57)),
+      TintKind.pump: Tint(Color(0xFFC9DAE5), Color(0xFF263241), Color(0xFF4F7189)),
+      TintKind.diaper: Tint(Color(0xFFCBDFD8), Color(0xFF263241), Color(0xFF4F7A6C)),
+      TintKind.routine: Tint(Color(0xFFDDD5EA), Color(0xFF263241), Color(0xFF6E6290)),
+      TintKind.medicine: Tint(Color(0xFFEBD3D6), Color(0xFF263241), Color(0xFF8E5A63)),
+      TintKind.measurement: Tint(Color(0xFFE4E0CC), Color(0xFF263241), Color(0xFF6F6640)),
+      TintKind.other: Tint(Color(0xFFFFFFFF), Color(0xFF263241), Color(0xFF5C6570)),
     },
   );
 
@@ -105,6 +112,8 @@ class AppColors extends ThemeExtension<AppColors> {
       TintKind.pump: Tint(Color(0xFF34495A), Color(0xFFD3E3EC), Color(0xFF8FB2CB)),
       TintKind.diaper: Tint(Color(0xFF30473F), Color(0xFFD2E6DE), Color(0xFF86C2A9)),
       TintKind.routine: Tint(Color(0xFF433B5C), Color(0xFFE3DDF2), Color(0xFFB2A5DD)),
+      TintKind.medicine: Tint(Color(0xFF574046), Color(0xFFF2DADE), Color(0xFFD59BA5)),
+      TintKind.measurement: Tint(Color(0xFF494535), Color(0xFFECE8D4), Color(0xFFC0B78A)),
       TintKind.other: Tint(Color(0xFF29313A), Color(0xFFE8ECEF), Color(0xFFB9CCD9)),
     },
   );
@@ -122,18 +131,18 @@ extension AppColorsOf on BuildContext {
 
 /// The icon for each kind of entry.
 IconData iconFor(EntryType type) => switch (type) {
-      EntryType.breast => Icons.favorite,
-      EntryType.bottle => Icons.local_drink,
-      EntryType.breastMilk => Icons.water_drop,
-      EntryType.pump => Icons.opacity,
-      EntryType.diaper => Icons.baby_changing_station,
-      EntryType.routine => Icons.light_mode_outlined,
-      EntryType.other => Icons.edit_note,
+      EntryType.breast => Icons.favorite_rounded,
+      EntryType.bottle => Icons.local_drink_rounded,
+      EntryType.breastMilk => Icons.water_drop_rounded,
+      EntryType.pump => Icons.opacity_rounded,
+      EntryType.diaper => Icons.baby_changing_station_rounded,
+      EntryType.routine => Icons.wb_sunny_rounded,
+      EntryType.other => Icons.edit_note_rounded,
     };
 
-/// Headings and the interface use Heros (a Helvetica-style face); the
-/// "Oh baby baby!" wordmark keeps Nunito.
-const uiFont = 'Heros';
+/// Headings and the interface use Google Sans; the "Oh baby baby!" wordmark
+/// keeps Nunito.
+const uiFont = 'Google Sans';
 const wordmarkFont = 'Nunito';
 
 ThemeData buildTheme(Brightness brightness) {
@@ -192,9 +201,14 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     chipTheme: ChipThemeData(
       backgroundColor: c.card,
-      selectedColor: c.selected,
+      selectedColor: c.primary,
       shape: pill,
-      labelStyle: TextStyle(fontFamily: uiFont, color: c.ink, fontWeight: FontWeight.w700, fontSize: 14),
+      labelStyle: TextStyle(
+        fontFamily: uiFont,
+        color: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.selected) ? c.onPrimary : c.ink),
+        fontWeight: FontWeight.w700,
+        fontSize: 14,
+      ),
       side: BorderSide(color: c.ink.withValues(alpha: 0.85)),
       showCheckmark: false,
     ),

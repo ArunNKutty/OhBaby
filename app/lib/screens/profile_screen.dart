@@ -42,8 +42,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(leading: const Icon(Icons.photo_outlined), title: const Text('Choose another photo'), onTap: () => Navigator.pop(context, 'pick')),
-              ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Remove photo'), onTap: () => Navigator.pop(context, 'remove')),
+              ListTile(leading: const Icon(Icons.photo_rounded), title: const Text('Choose another photo'), onTap: () => Navigator.pop(context, 'pick')),
+              ListTile(leading: const Icon(Icons.delete_outline_rounded), title: const Text('Remove photo'), onTap: () => Navigator.pop(context, 'remove')),
             ],
           ),
         ),
@@ -196,7 +196,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               child: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle, border: Border.all(color: c.card, width: 3)),
-                                child: Icon(Icons.photo_camera, size: 18, color: c.onPrimary),
+                                child: Icon(Icons.photo_camera_rounded, size: 18, color: c.onPrimary),
                               ),
                             ),
                           ],
@@ -232,13 +232,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                    leading: CircleAvatar(radius: 22, backgroundColor: c.primary, child: Icon(Icons.health_and_safety_outlined, color: c.onPrimary)),
+                    leading: CircleAvatar(radius: 22, backgroundColor: c.primary, child: Icon(Icons.health_and_safety_rounded, color: c.onPrimary)),
                     title: Text('Health passport', style: textTheme.titleMedium),
                     subtitle: Text(
                       'Latest measurements, vaccines, medicines and daily averages to share with your doctor',
                       style: TextStyle(fontSize: 13, color: c.muted),
                     ),
-                    trailing: Icon(Icons.chevron_right, color: c.ink),
+                    trailing: Icon(Icons.chevron_right_rounded, color: c.ink),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PassportScreen(store: store))),
                   ),
                 ),
@@ -338,7 +338,7 @@ class _ProfileRow extends StatelessWidget {
             Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
             Flexible(child: Text(value, style: TextStyle(color: c.muted, fontSize: 16), overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 4),
-            if (onTap != null) Icon(Icons.chevron_right, color: c.ink),
+            if (onTap != null) Icon(Icons.chevron_right_rounded, color: c.ink),
           ],
         ),
       ),

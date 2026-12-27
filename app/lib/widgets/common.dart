@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/entry.dart';
+import '../models/trends.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 
@@ -52,7 +53,7 @@ class AppHeader extends StatelessWidget {
 
 /// An entry type's icon in its tinted circle.
 class TypeIcon extends StatelessWidget {
-  const TypeIcon(this.type, {super.key, this.size = 44, this.icon});
+  const TypeIcon(this.type, {super.key, this.size = 44, this.icon, this.kind = OtherKind.other});
 
   final EntryType type;
   final double size;
@@ -60,10 +61,13 @@ class TypeIcon extends StatelessWidget {
   /// Overrides the type's usual icon, e.g. a bath for a bath routine.
   final IconData? icon;
 
+  /// Which kind of "other" entry, as medicines and measurements have colours of their own.
+  final OtherKind kind;
+
   @override
   Widget build(BuildContext context) {
-    final tint = context.colors.tintFor(type);
-    final outlined = type == EntryType.other;
+    final tint = context.colors.tint(tintKindOf(type, kind));
+    final outlined = tintKindOf(type, kind) == TintKind.other;
     return Container(
       width: size,
       height: size,
@@ -186,12 +190,12 @@ class Segmented<T> extends StatelessWidget {
           child: Container(
             alignment: Alignment.center,
             padding: EdgeInsets.symmetric(horizontal: expand ? 6 : 16, vertical: 9),
-            color: on ? c.selected : Colors.transparent,
+            color: on ? c.primary : Colors.transparent,
             child: Text(
               options[key]!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w700, color: c.ink, fontSize: 14),
+              style: TextStyle(fontWeight: FontWeight.w700, color: on ? c.onPrimary : c.ink, fontSize: 14),
             ),
           ),
         ),

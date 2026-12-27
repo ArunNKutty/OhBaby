@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/entry.dart';
+import '../models/trends.dart';
 import '../sheets/presets.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -54,7 +55,7 @@ class TimelineRow extends StatelessWidget {
                     height: last ? 22 : null,
                     child: Container(width: 2, color: c.divider),
                   ),
-                  Padding(padding: const EdgeInsets.only(top: 8), child: TypeIcon(entry.type, size: 30, icon: icon)),
+                  Padding(padding: const EdgeInsets.only(top: 8), child: TypeIcon(entry.type, size: 30, icon: icon, kind: OtherKind.of(entry.title))),
                 ],
               ),
             ),

@@ -465,7 +465,7 @@ class PresetChips extends StatelessWidget {
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final p in [...presets, if (orElse != null) Preset(orElse!, Icons.add)])
+          for (final p in [...presets, if (orElse != null) Preset(orElse!, Icons.add_rounded)])
             PresetChip(label: p.title, icon: p.icon, selected: chosen == p.title, onTap: () => onChoose(p.title)),
         ],
       );

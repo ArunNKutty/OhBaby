@@ -461,7 +461,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
               child: Row(
                 children: [
                   if (_step > 0)
-                    IconButton(onPressed: _busy ? null : _back, icon: const Icon(Icons.arrow_back))
+                    IconButton(onPressed: _busy ? null : _back, icon: const Icon(Icons.arrow_back_rounded))
                   else
                     const SizedBox(width: 48),
                   Expanded(child: Center(child: _Dots(active: _step, count: onboardingStepCount(widget.kind)))),
@@ -625,11 +625,11 @@ class _WelcomeStep extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: const [
-            _FeaturePill('Feeds', Icons.favorite_border, Color(0xFFEACFC0)),
-            _FeaturePill('Pumping', Icons.water_drop_outlined, Color(0xFFCCDCE3)),
-            _FeaturePill('Diapers', Icons.baby_changing_station_outlined, Color(0xFFCFE0DA)),
-            _FeaturePill('Sleep', Icons.bedtime_outlined, Color(0xFFDCD6EA)),
-            _FeaturePill('Growth', Icons.straighten, Color(0xFFE5D8C8)),
+            _FeaturePill('Feeds', Icons.favorite_border_rounded, Color(0xFFE8CFC0)),
+            _FeaturePill('Pumping', Icons.water_drop_rounded, Color(0xFFC9DAE5)),
+            _FeaturePill('Diapers', Icons.baby_changing_station_rounded, Color(0xFFCBDFD8)),
+            _FeaturePill('Sleep', Icons.bedtime_rounded, Color(0xFFDDD5EA)),
+            _FeaturePill('Growth', Icons.straighten_rounded, Color(0xFFE4E0CC)),
           ],
         ),
       ],
@@ -684,12 +684,12 @@ class _DayNightStep extends StatelessWidget {
           mainAxisSpacing: 12,
           childAspectRatio: 1.1,
           children: const [
-            _FeatureCard('One-tap logging', Icons.touch_app_outlined, Color(0xFFEACFC0)),
-            _FeatureCard('Your day at a glance', Icons.view_day_outlined, Color(0xFFCCDCE3)),
-            _FeatureCard('Rhythms and trends', Icons.show_chart, Color(0xFFDCD6EA)),
-            _FeatureCard('Check-up reminders', Icons.event_outlined, Color(0xFFCFE0DA)),
-            _FeatureCard('Health passport', Icons.verified_user_outlined, Color(0xFFE8D0D8)),
-            _FeatureCard('Share with family', Icons.group_add_outlined, Color(0xFFE5D8C8)),
+            _FeatureCard('One-tap logging', Icons.touch_app_rounded, Color(0xFFE8CFC0)),
+            _FeatureCard('Your day at a glance', Icons.view_day_rounded, Color(0xFFC9DAE5)),
+            _FeatureCard('Rhythms and trends', Icons.show_chart_rounded, Color(0xFFDDD5EA)),
+            _FeatureCard('Check-up reminders', Icons.event_rounded, Color(0xFFCBDFD8)),
+            _FeatureCard('Health passport', Icons.verified_user_rounded, Color(0xFFEBD3D6)),
+            _FeatureCard('Share with family', Icons.group_add_rounded, Color(0xFFE4E0CC)),
           ],
         ),
       ],
@@ -841,7 +841,7 @@ class _SetupStep extends StatelessWidget {
               helperText: signingIn ? null : 'At least 8 characters',
               suffixIcon: IconButton(
                 onPressed: onTogglePassword,
-                icon: Icon(obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                icon: Icon(obscurePassword ? Icons.visibility_rounded : Icons.visibility_off_rounded),
               ),
             ),
           ),
@@ -862,7 +862,7 @@ class _SetupStep extends StatelessWidget {
             onPressed: googleBusy ? null : onGoogle,
             icon: googleBusy
                 ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.login),
+                : const Icon(Icons.login_rounded),
             label: const Text('Continue with Google'),
           ),
           Padding(
@@ -927,12 +927,12 @@ class _BabyStep extends StatelessWidget {
           onTap: onPickDate,
           tileColor: c.pill,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          leading: const Icon(Icons.cake_outlined),
+          leading: const Icon(Icons.cake_rounded),
           title: const Text('Date of birth'),
           subtitle: birthDate == null
               ? null
               : Text('${DateFormat('d MMMM yyyy').format(birthDate!)}${age == null ? '' : ' · $age'}'),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: const Icon(Icons.chevron_right_rounded),
         ),
         const SizedBox(height: 12),
         TextButton(

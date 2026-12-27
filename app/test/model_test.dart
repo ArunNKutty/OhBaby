@@ -6,12 +6,21 @@ import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/live_timer.dart';
 import 'package:baby_feed_tracker/models/trends.dart';
 import 'package:baby_feed_tracker/sync/entry_codec.dart';
+import 'package:baby_feed_tracker/theme.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
 
 void main() {
+  test('colours: medicines and measurements have their own, other entries none', () {
+    TintKind of(String title) => tintKindOf(EntryType.other, OtherKind.of(title));
+    expect([of('Medicine'), of('Vaccine'), of('Weight'), of('Baby first')],
+        [TintKind.medicine, TintKind.medicine, TintKind.measurement, TintKind.other]);
+    expect(AppColors.light.tints.keys, containsAll(TintKind.values));
+    expect(AppColors.dark.tints.keys, containsAll(TintKind.values));
+  });
+
   group('codec', () {
     final at = DateTime(2026, 10, 13, 9, 15);
     final samples = [

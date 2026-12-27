@@ -176,7 +176,7 @@ class _InviteSheetState extends State<_InviteSheet> {
               const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _busy ? null : _create,
-                icon: const Icon(Icons.link),
+                icon: const Icon(Icons.link_rounded),
                 label: Text(_busy ? 'Creating…' : 'Create invite link'),
               ),
             ] else ..._shareActions(invite),
@@ -204,10 +204,10 @@ class _InviteSheetState extends State<_InviteSheet> {
         padding: const EdgeInsets.only(left: 12),
         decoration: BoxDecoration(color: context.colors.pill, borderRadius: BorderRadius.circular(16)),
         child: Row(children: [
-          const Icon(Icons.link),
+          const Icon(Icons.link_rounded),
           const SizedBox(width: 10),
           Expanded(child: SelectableText(invite.link, style: text.titleSmall)),
-          IconButton(tooltip: 'Copy link', onPressed: () => _copy(invite.link), icon: const Icon(Icons.copy_outlined)),
+          IconButton(tooltip: 'Copy link', onPressed: () => _copy(invite.link), icon: const Icon(Icons.content_copy_rounded)),
         ]),
       ),
       const SizedBox(height: 16),
@@ -216,7 +216,7 @@ class _InviteSheetState extends State<_InviteSheet> {
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         for (final (label, icon, uri) in [
           ('WhatsApp', Icons.chat_rounded, whatsappInvite(message)),
-          ('Email', Icons.email_rounded, emailInvite(message)),
+          ('Email', Icons.mail_rounded, emailInvite(message)),
         ])
           TextButton(
             onPressed: () => _share(uri),

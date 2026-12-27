@@ -112,7 +112,7 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
     final names = medicine ? medicineNames : vaccineNames;
     return EntrySheetScaffold(
       title: 'Medicine and vaccines',
-      tint: TintKind.other,
+      tint: TintKind.medicine,
       error: error,
       onClose: close,
       onSave: _save,
@@ -249,7 +249,7 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
     final p = chosen;
     return EntrySheetScaffold(
       title: 'Measurement',
-      tint: TintKind.other,
+      tint: TintKind.measurement,
       error: error,
       onClose: close,
       onSave: _save,

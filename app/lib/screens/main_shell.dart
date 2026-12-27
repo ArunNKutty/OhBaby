@@ -156,7 +156,7 @@ class _MainShellState extends State<MainShell> {
                 backgroundColor: c.primary,
                 foregroundColor: c.onPrimary,
                 shape: const CircleBorder(),
-                child: const Icon(Icons.add, size: 28),
+                child: const Icon(Icons.add_rounded, size: 28),
               )
             : const SizedBox.shrink(),
       ),
@@ -168,11 +168,11 @@ class _MainShellState extends State<MainShell> {
           setState(() => _tab = i);
         },
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today), label: 'Today'),
-          NavigationDestination(icon: Icon(Icons.auto_graph), selectedIcon: Icon(Icons.auto_graph), label: 'Trends'),
+          NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today_rounded), label: 'Today'),
+          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights_rounded), label: 'Trends'),
           NavigationDestination(
               icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month_rounded), label: 'Calendar'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+          NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
         ],
       ),
     );

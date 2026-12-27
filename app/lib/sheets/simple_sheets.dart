@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
+import '../models/trends.dart';
 import '../theme.dart';
 import 'entry_sheet_scaffold.dart';
 import 'presets.dart';
@@ -240,13 +241,16 @@ class _DiaperSheetState extends State<DiaperSheet> with _MomentSheet {
 
 /// Routine and Other: pick a preset chip, or "Something else" and type a name.
 class LabelledSheet extends StatefulWidget {
-  const LabelledSheet({super.key, required this.store, required this.type, this.existing});
+  const LabelledSheet({super.key, required this.store, required this.type, this.existing, this.only});
 
   final FeedingStore store;
 
   /// [EntryType.routine] or [EntryType.other].
   final EntryType type;
   final Entry? existing;
+
+  /// [QuickAction.measurement] or [QuickAction.medicine]: only those choices.
+  final QuickAction? only;
 
   @override
   State<LabelledSheet> createState() => _LabelledSheetState();
@@ -259,7 +263,11 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
   Entry? get existing => widget.existing;
 
   bool get isOther => widget.type == EntryType.other;
-  List<Preset> get presets => isOther ? otherPresets : routinePresets;
+  List<Preset> get presets => switch (widget.only) {
+        QuickAction.measurement => otherPresets.where((p) => p.numeric).toList(),
+        QuickAction.medicine => otherPresets.where((p) => p.title == 'Medicine' || p.title == 'Vaccine').toList(),
+        _ => isOther ? otherPresets : routinePresets,
+      };
 
   /// The chosen preset title, or [somethingElse].
   String? chosen;
@@ -319,7 +327,11 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
     final textTheme = Theme.of(context).textTheme;
     final p = preset;
     return EntrySheetScaffold(
-      title: isOther ? 'Other' : 'Routine',
+      title: switch (widget.only) {
+        QuickAction.measurement => 'Measurement',
+        QuickAction.medicine => 'Medicine',
+        _ => isOther ? 'Other' : 'Routine',
+      },
       tint: isOther ? TintKind.other : TintKind.routine,
       error: error,
       onClose: close,
@@ -339,7 +351,8 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
                 children: [
                   for (final preset in presets)
                     PresetChip(label: preset.title, icon: preset.icon, selected: chosen == preset.title, onTap: () => _choose(preset.title)),
-                  PresetChip(label: somethingElse, icon: Icons.add, selected: chosen == somethingElse, onTap: () => _choose(somethingElse)),
+                  if (widget.only == null)
+                    PresetChip(label: somethingElse, icon: Icons.add, selected: chosen == somethingElse, onTap: () => _choose(somethingElse)),
                 ],
               ),
               if (chosen == somethingElse) ...[

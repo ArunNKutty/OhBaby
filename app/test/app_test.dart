@@ -4,9 +4,11 @@ import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/live_timer.dart';
+import 'package:baby_feed_tracker/models/trends.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
+import 'package:baby_feed_tracker/widgets/timeline.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -22,8 +24,8 @@ Future<void> pumpApp(WidgetTester tester, FeedingStore store) async {
 
 /// Scrolls the quick-add row sideways until [text] shows.
 Future<void> showQuickAdd(WidgetTester tester, String text) async {
-  final row = find.byWidgetPredicate((w) => w is ListView && w.scrollDirection == Axis.horizontal);
-  await tester.dragUntilVisible(find.text(text), row, const Offset(-150, 0));
+  await tester.ensureVisible(find.text(text));
+  await tester.pumpAndSettle();
   await tester.pumpAndSettle();
 }
 
@@ -38,7 +40,7 @@ void main() {
     final store = await newStore();
     await pumpApp(tester, store);
     expect(find.text('Today'), findsWidgets);
-    expect(find.text('Nothing logged yet today.'), findsOneWidget);
+    expect(find.text('Start with the next feed'), findsOneWidget);
 
     await tester.tap(find.text('Add an entry'));
     await tester.pumpAndSettle();
@@ -82,7 +84,7 @@ void main() {
     expect(store.entries.where((e) => e.amountMl == 150), hasLength(2));
   });
 
-  testWidgets('Today: quick add puts the most used first, and a running timer before it', (tester) async {
+  testWidgets('Today: quick add puts the most used first, and has no second timer while one is open', (tester) async {
     final store = await newStore();
     await store.upsert(entry(EntryType.diaper, testNow.subtract(const Duration(days: 1)), diaper: DiaperKind.dirty));
     await pumpApp(tester, store);
@@ -91,11 +93,157 @@ void main() {
 
     await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: testNow));
     await tester.pumpAndSettle();
-    expect(left('Paused · 00:00'), lessThan(left('Dirty')));
+    expect(find.text('Pumping'), findsOneWidget);
+    expect(find.text('Pump'), findsNothing);
+    expect(find.text('Breastfeed'), findsNothing);
+  });
 
-    await store.setLiveTimer(LiveTimer(type: EntryType.breast, start: testNow));
+  testWidgets('Today: a breastfeed is timed on the card, checked in the sheet, then saved', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await store.upsert(entry(EntryType.breast, testNow.subtract(const Duration(hours: 3)), left: const Duration(minutes: 9)));
+    await pumpApp(tester, store);
+
+    await tester.tap(find.text('Breastfeed'));
     await tester.pumpAndSettle();
-    expect(left('Paused · 00:00'), lessThan(left('Dirty')));
+    expect(find.text('Choose a side to start'), findsOneWidget);
+    expect(find.text('last side'), findsOneWidget);
+    expect(store.liveTimer!.hasTime, isFalse, reason: 'nothing counts before a side is chosen');
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Finish')).onPressed, isNull);
+
+    clock.advance(const Duration(minutes: 1));
+    await tester.tap(find.text('Right'));
+    await tester.pump();
+    clock.advance(const Duration(minutes: 5));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Timing right side'), findsOneWidget);
+    expect(find.text('05:00'), findsNWidgets(2));
+
+    await tester.tap(find.text('Right'));
+    await tester.pumpAndSettle();
+    expect(find.text('Paused'), findsOneWidget);
+
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+    expect(store.liveTimer, isNotNull, reason: 'kept until the sheet saves');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final saved = store.entries.last;
+    expect(saved.start, testNow.add(const Duration(minutes: 1)));
+    expect(saved.rightDuration, const Duration(minutes: 5));
+    expect(saved.endSide, BreastSide.right);
+    expect(store.liveTimer, isNull);
+    expect(find.text('Finish'), findsNothing);
+  });
+
+  testWidgets('Today: discarding a timer asks first once it has time', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await pumpApp(tester, store);
+    await showQuickAdd(tester, 'Pump');
+    await tester.tap(find.text('Pump'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pumpAndSettle();
+    expect(store.liveTimer, isNull);
+
+    await showQuickAdd(tester, 'Pump');
+    await tester.tap(find.text('Pump'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    clock.advance(const Duration(minutes: 2));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Discard'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Keep timing'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.liveTimer!.isRunning, isTrue);
+    await tester.tap(find.byTooltip('Discard'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(store.liveTimer, isNull);
+  });
+
+  testWidgets('Today: a quick button can be hidden and added back, also after logging out', (tester) async {
+    final store = await newStore();
+    await pumpApp(tester, store);
+    expect(find.textContaining('Bottle'), findsNothing, reason: 'no bottle to repeat yet');
+    await showQuickAdd(tester, 'Pump');
+    await tester.tap(find.byTooltip('Hide Pump, Timer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pump'), findsNothing);
+    await store.signOutLocal();
+    expect(store.hiddenQuickAdd, {QuickAction.pump});
+
+    final again = await newStore();
+    await again.setQuickAddHidden(QuickAction.pump, true);
+    await tester.pumpWidget(const SizedBox());
+    await pumpApp(tester, again);
+    await tester.ensureVisible(find.byTooltip('Add a quick button (1 closed)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add a quick button (1 closed)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pump'));
+    await tester.pumpAndSettle();
+    expect(again.hiddenQuickAdd, isEmpty);
+    expect(find.text('Pump'), findsOneWidget);
+  });
+
+  testWidgets('Today: quick add repeats the last routine, and opens Measurement and Medicine', (tester) async {
+    final store = await newStore();
+    await pumpApp(tester, store);
+    await showQuickAdd(tester, 'Routine');
+    await tester.tap(find.text('Routine'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bath'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final button = find.bySemanticsLabel('Bath, Routine');
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(store.entries.map((e) => e.title), ['Bath', 'Bath']);
+    expect(find.text('Logged bath'), findsOneWidget);
+    await waitOutSnackBar(tester);
+
+    for (final (name, shown, hidden) in [('Measurement', 'Weight', 'Vaccine'), ('Medicine', 'Vaccine', 'Weight')]) {
+      await showQuickAdd(tester, name);
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(find.text(shown), findsOneWidget);
+      expect(find.text(hidden), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('Today: asks for a missing birthday, and the name opens Profile', (tester) async {
+    final store = await newStore();
+    await pumpApp(tester, store);
+    expect(find.text('6 weeks old'), findsWidgets);
+    expect(find.text('Add details'), findsNothing);
+    await store.setBirthDate(null);
+    await tester.pumpAndSettle();
+    expect(find.text("Add Bea's date of birth"), findsOneWidget);
+    await tester.tap(find.text('Bea').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Health passport'), findsOneWidget);
+  });
+
+  testWidgets('Today: fits a narrow phone with large text, in the dark', (tester) async {
+    final store = await newStore();
+    await store.setThemeMode(ThemeMode.dark);
+    await store.upsert(entry(EntryType.breast, testNow, left: const Duration(hours: 1, minutes: 20)));
+    await store.setLiveTimer(LiveTimer(type: EntryType.breast, start: testNow));
+    phoneSize(tester);
+    tester.view.physicalSize = const Size(1080, 2000);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a side to start'), findsOneWidget);
   });
 
   testWidgets('Today: quick add goes back to the start for a timer, and reorders at midnight', (tester) async {
@@ -114,7 +262,7 @@ void main() {
     await showQuickAdd(tester, 'Wet');
     await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: clock.now));
     await tester.pumpAndSettle();
-    expect(left('Paused · 00:00'), inInclusiveRange(0, 390));
+    expect(left('Dirty'), inInclusiveRange(0, 390));
   });
 
   testWidgets('Today: swipe to delete waits for Undo', (tester) async {
@@ -122,16 +270,16 @@ void main() {
     await store.upsert(entry(EntryType.diaper, testNow.subtract(const Duration(hours: 1)), diaper: DiaperKind.dirty));
     await pumpApp(tester, store);
 
-    await tester.drag(find.text('Diaper'), const Offset(-500, 0));
+    await tester.drag(find.text('Diaper').last, const Offset(-500, 0));
     await tester.pumpAndSettle();
     expect(find.text('Entry deleted'), findsOneWidget);
     expect(store.entries, hasLength(1), reason: 'nothing is deleted until the snackbar goes');
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('Diaper'), findsOneWidget);
+    expect(find.byType(TimelineRow), findsOneWidget);
     expect(store.entries, hasLength(1));
 
-    await tester.drag(find.text('Diaper'), const Offset(-500, 0));
+    await tester.drag(find.text('Diaper').last, const Offset(-500, 0));
     await tester.pumpAndSettle();
     await waitOutSnackBar(tester);
     expect(store.entries, isEmpty);

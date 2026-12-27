@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
+import '../models/trends.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'entry_sheet_scaffold.dart';
@@ -9,20 +10,21 @@ import 'simple_sheets.dart';
 import 'timer_sheets.dart';
 
 /// Opens the sheet for [type]: a new entry, or [existing] to edit. Bottles of
-/// either kind share one sheet. Resolves to true when it saved.
+/// either kind share one sheet. [only] narrows Other to what that quick-add
+/// button logs. Resolves to true when it saved.
 Future<bool> openEntrySheet(
   BuildContext context,
   FeedingStore store,
   EntryType type, {
   Entry? existing,
-  bool startTimer = false,
+  QuickAction? only,
 }) {
   final Widget sheet = switch (type) {
     EntryType.breast => BreastfeedingSheet(store: store, existing: existing),
     EntryType.bottle || EntryType.breastMilk => BottleSheet(store: store, existing: existing),
-    EntryType.pump => PumpSheet(store: store, existing: existing, startTimer: startTimer),
+    EntryType.pump => PumpSheet(store: store, existing: existing),
     EntryType.diaper => DiaperSheet(store: store, existing: existing),
-    EntryType.routine || EntryType.other => LabelledSheet(store: store, type: type, existing: existing),
+    EntryType.routine || EntryType.other => LabelledSheet(store: store, type: type, existing: existing, only: only),
   };
   return showEntrySheet(context, sheet);
 }

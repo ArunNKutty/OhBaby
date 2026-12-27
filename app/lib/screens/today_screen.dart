@@ -5,19 +5,27 @@ import 'package:intl/intl.dart';
 
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
-import '../models/live_timer.dart';
 import '../models/trends.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../theme.dart';
 import '../widgets/appointments.dart';
 import '../widgets/common.dart';
+import '../widgets/quick_add.dart';
 import '../widgets/timeline.dart';
+import '../widgets/timer_card.dart';
 
 class TodayScreen extends StatefulWidget {
-  const TodayScreen({super.key, required this.store, required this.day, required this.onOpenCalendar});
+  const TodayScreen({
+    super.key,
+    required this.store,
+    required this.day,
+    required this.onOpenCalendar,
+    required this.onOpenProfile,
+  });
 
   final FeedingStore store;
   final VoidCallback onOpenCalendar;
+  final VoidCallback onOpenProfile;
 
   /// The day shown. Trends sets it when a day is tapped.
   final ValueNotifier<DateTime> day;
@@ -31,7 +39,7 @@ class _TodayScreenState extends State<TodayScreen> {
   /// snackbar closes, so an undo never races a delete on the server.
   final Set<String> _pendingDelete = {};
 
-  /// Repaints each second while a timer runs, so its quick-add chip counts.
+  /// Repaints each second while a timer runs, so its card counts.
   /// Also repaints when the date changes, so Quick add does not reorder under
   /// the first tap of the new day.
   Timer? _tick;
@@ -105,84 +113,6 @@ class _TodayScreenState extends State<TodayScreen> {
     if (picked != null) widget.day.value = dateOnly(picked);
   }
 
-  List<Widget> _quickAdd() {
-    final now = store.now();
-    final timer = store.liveTimer;
-    final chips = <QuickAction, Widget>{};
-    if (timer != null && timer.type == EntryType.breast) {
-      final side = timer.running == TimerSide.right ? 'right' : 'left';
-      chips[QuickAction.breast] = _QuickChip(
-        type: EntryType.breast,
-        title: 'Breastfeed',
-        subtitle: timer.isRunning ? 'Timing $side · ${formatClock(timer.totalAt(now))}' : 'Paused · ${formatClock(timer.totalAt(now))}',
-        onTap: () => openEntrySheet(context, store, EntryType.breast),
-      );
-    } else {
-      chips[QuickAction.breast] = _QuickChip(
-        type: EntryType.breast,
-        title: 'Breastfeed',
-        subtitle: 'Next: ${store.nextSide.name} side',
-        onTap: () => openEntrySheet(context, store, EntryType.breast),
-      );
-    }
-    if (timer != null && timer.type == EntryType.pump) {
-      chips[QuickAction.pump] = _QuickChip(
-        type: EntryType.pump,
-        title: 'Pump',
-        subtitle: '${timer.isRunning ? 'Timing' : 'Paused'} · ${formatClock(timer.totalAt(now))}',
-        onTap: () => openEntrySheet(context, store, EntryType.pump),
-      );
-    } else {
-      chips[QuickAction.pump] = _QuickChip(
-        type: EntryType.pump,
-        title: 'Pump',
-        subtitle: 'Timer',
-        onTap: () => openEntrySheet(context, store, EntryType.pump, startTimer: true),
-      );
-    }
-    final last = store.lastBottle;
-    chips[QuickAction.bottle] = _QuickChip(
-      type: last?.type ?? EntryType.bottle,
-      title: last == null ? 'Bottle' : 'Bottle ${last.amountMl} ml',
-      subtitle: last?.type.shortLabel ?? 'Add amount',
-      onTap: () {
-        if (last == null) {
-          openEntrySheet(context, store, EntryType.bottle);
-          return;
-        }
-        final at = store.now();
-        _quickSave(
-          Entry(id: store.newId(), type: last.type, start: at, end: at, amountMl: last.amountMl),
-          '${last.type.shortLabel.toLowerCase()} ${last.amountMl} ml',
-        );
-      },
-    );
-    for (final kind in [DiaperKind.wet, DiaperKind.dirty]) {
-      chips[kind == DiaperKind.wet ? QuickAction.wet : QuickAction.dirty] = _QuickChip(
-        type: EntryType.diaper,
-        title: 'Diaper',
-        subtitle: kind.label,
-        onTap: () {
-          final at = store.now();
-          _quickSave(Entry(id: store.newId(), type: EntryType.diaper, start: at, end: at, diaper: kind), 'diaper (${kind.label.toLowerCase()})');
-        },
-      );
-    }
-    final order = quickAddOrder(store.entries, now);
-    // A button with a timer on it goes first, so it is in view.
-    final timed = switch (timer?.type) {
-      EntryType.breast => QuickAction.breast,
-      EntryType.pump => QuickAction.pump,
-      _ => null,
-    };
-    if (timed != null) {
-      order
-        ..remove(timed)
-        ..insert(0, timed);
-    }
-    return [for (final action in order) chips[action]!];
-  }
-
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
@@ -194,167 +124,242 @@ class _TodayScreenState extends State<TodayScreen> {
         final isToday = isSameDay(day, now);
         final appointment = store.bannerAppointment;
         final entries = entriesOnDay(store.entries, day).where((e) => !_pendingDelete.contains(e.id)).toList().reversed.toList();
-        return ListView(
-          padding: const EdgeInsets.only(bottom: 120),
-          children: [
-            const AppHeader(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Row(
-                children: [
-                  BabyAvatar(photo: store.babyPhoto),
-                  const SizedBox(width: 16),
-                  Expanded(child: Text(store.babyName, style: textTheme.headlineLarge, overflow: TextOverflow.ellipsis)),
-                ],
-              ),
-            ),
-            if (appointment != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: AppointmentBanner(
-                  appointment: appointment,
-                  now: now,
-                  onTap: widget.onOpenCalendar,
-                  onDismiss: () => store.dismissAppointment(appointment.id),
-                ),
-              ),
-            if (store.canEdit) ...[
-              const Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 10), child: SectionLabel('Quick add')),
-              SizedBox(
-                height: 64,
-                child: Semantics(
-                  container: true,
-                  child: ListView(
-                    // Back to the start when a timer begins or ends, so the
-                    // button that moved to the front is in view.
-                    key: ValueKey(store.liveTimer?.type),
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    children: [
-                      for (final chip in _quickAdd()) Padding(padding: const EdgeInsets.only(right: 10), child: chip),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 22),
-            ] else
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                child: Text('View only: you see the same log as the family, but cannot add or change entries.',
-                    style: textTheme.bodyMedium),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _DayHeader(
-                      day: day,
-                      now: now,
-                      onPick: _pickDay,
-                      onPrevious: () => widget.day.value = DateTime(day.year, day.month, day.day - 1),
-                      onNext: isToday ? null : () => widget.day.value = DateTime(day.year, day.month, day.day + 1),
-                    ),
-                    if (isToday) ...[
-                      const SizedBox(height: 14),
-                      _LastFeeding(store: store, now: now),
-                    ],
-                    const SizedBox(height: 14),
-                    _Pills(totals: Totals.of(entries)),
-                    const SizedBox(height: 22),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text('Timeline', style: textTheme.titleLarge),
-                        const SizedBox(width: 10),
-                        Text(entries.length == 1 ? '1 entry' : '${entries.length} entries', style: textTheme.bodyMedium),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (entries.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: Text(isToday ? 'Nothing logged yet today.' : 'Nothing logged on this day.', style: textTheme.bodyMedium),
-                      )
-                    else ...[
-                      for (var i = 0; i < entries.length; i++)
-                        if (!store.canEdit)
-                          TimelineRow(entry: entries[i], first: i == 0, last: i == entries.length - 1)
-                        else
-                          Dismissible(
-                            key: ValueKey(entries[i].id),
-                            direction: DismissDirection.endToStart,
-                            background: Container(
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 16),
-                              decoration: BoxDecoration(color: context.colors.pill, borderRadius: BorderRadius.circular(12)),
-                              child: Icon(Icons.delete_outline, color: context.colors.ink),
-                            ),
-                            onDismissed: (_) => _swiped(entries[i]),
-                            child: TimelineRow(
-                              entry: entries[i],
-                              first: i == 0,
-                              last: i == entries.length - 1,
-                              onTap: () => openEntrySheet(context, store, entries[i].type, existing: entries[i]),
+        final timer = store.liveTimer;
+        final birth = store.birthDate;
+        final age = birth == null ? '' : ageLabel(birth, now);
+        return Material(
+            color: context.colors.bg,
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 120),
+              children: [
+                ClipPath(
+                  clipper: const _PanelCurve(),
+                  child: Material(
+                    color: context.colors.panel,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 28),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const AppHeader(),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: widget.onOpenProfile,
+                              child: Row(
+                                children: [
+                                  BabyAvatar(photo: store.babyPhoto),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(store.babyName, style: textTheme.headlineLarge, overflow: TextOverflow.ellipsis),
+                                        if (age.isNotEmpty) Text(age, style: textTheme.bodyMedium),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                      if (store.canEdit) ...[
-                        const SizedBox(height: 12),
-                        Text('Tap to edit · swipe left to delete', style: textTheme.bodySmall?.copyWith(color: context.colors.muted)),
-                      ],
-                    ],
-                  ],
+                          if (store.canEdit && (birth == null || store.babyName == 'My baby'))
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                              child: _BabyDetailsCard(name: store.babyName, onAdd: widget.onOpenProfile),
+                            ),
+                          if (appointment != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                              child: AppointmentBanner(
+                                appointment: appointment,
+                                now: now,
+                                onTap: widget.onOpenCalendar,
+                                onDismiss: () => store.dismissAppointment(appointment.id),
+                              ),
+                            ),
+                          if (store.canEdit) ...[
+                            if (timer != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                                child: TimerCard(store: store, timer: timer),
+                              ),
+                            const Padding(padding: EdgeInsets.fromLTRB(20, 22, 20, 10), child: SectionLabel('Quick add')),
+                            QuickAdd(store: store, onLog: _quickSave),
+                          ] else
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                              child: Text('View only: you see the same log as the family, but cannot add or change entries.',
+                                  style: textTheme.bodyMedium),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
-        );
+                if (store.entries.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _FirstEntryCard(
+                      babyName: store.babyName,
+                      onAdd: store.canEdit ? () => showAddEntry(context, store) : null,
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: AppCard(
+                      raised: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _DayHeader(
+                            day: day,
+                            now: now,
+                            onPick: _pickDay,
+                            onPrevious: () => widget.day.value = DateTime(day.year, day.month, day.day - 1),
+                            onNext: isToday ? null : () => widget.day.value = DateTime(day.year, day.month, day.day + 1),
+                          ),
+                          if (isToday) ...[
+                            const SizedBox(height: 14),
+                            _LastFeeding(store: store, now: now),
+                          ],
+                          const SizedBox(height: 14),
+                          _Pills(totals: Totals.of(entries)),
+                          const SizedBox(height: 22),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text('Timeline', style: textTheme.titleLarge),
+                              const SizedBox(width: 10),
+                              Text(entries.length == 1 ? '1 entry' : '${entries.length} entries', style: textTheme.bodyMedium),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (entries.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              child: Text(
+                                isToday ? 'A fresh new day. Log the first feed when it happens.' : 'Nothing was logged on this day.',
+                                style: textTheme.bodyMedium,
+                              ),
+                            )
+                          else ...[
+                            for (var i = 0; i < entries.length; i++)
+                              if (!store.canEdit)
+                                TimelineRow(entry: entries[i], first: i == 0, last: i == entries.length - 1)
+                              else
+                                Dismissible(
+                                  key: ValueKey(entries[i].id),
+                                  direction: DismissDirection.endToStart,
+                                  background: Container(
+                                    alignment: Alignment.centerRight,
+                                    padding: const EdgeInsets.only(right: 16),
+                                    decoration: BoxDecoration(color: context.colors.danger, borderRadius: BorderRadius.circular(12)),
+                                    child: const Icon(Icons.delete_outline, color: Colors.white),
+                                  ),
+                                  onDismissed: (_) => _swiped(entries[i]),
+                                  child: TimelineRow(
+                                    entry: entries[i],
+                                    first: i == 0,
+                                    last: i == entries.length - 1,
+                                    onTap: () => openEntrySheet(context, store, entries[i].type, existing: entries[i]),
+                                  ),
+                                ),
+                            if (store.canEdit) ...[
+                              const SizedBox(height: 12),
+                              Text('Tap to edit · swipe left to delete', style: textTheme.bodySmall?.copyWith(color: context.colors.muted)),
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ));
       },
     );
   }
 }
 
-class _QuickChip extends StatelessWidget {
-  const _QuickChip({required this.type, required this.title, required this.subtitle, required this.onTap});
+/// A bottom edge that dips in the middle.
+class _PanelCurve extends CustomClipper<Path> {
+  const _PanelCurve();
 
-  final EntryType type;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+  @override
+  Path getClip(Size size) => Path()
+    ..lineTo(0, size.height - 10)
+    ..quadraticBezierTo(size.width / 2, size.height + 10, size.width, size.height - 10)
+    ..lineTo(size.width, 0)
+    ..close();
+
+  @override
+  bool shouldReclip(_PanelCurve old) => false;
+}
+
+/// Asks for the name or birthday that is still missing.
+class _BabyDetailsCard extends StatelessWidget {
+  const _BabyDetailsCard({required this.name, required this.onAdd});
+
+  final String name;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    return Semantics(
-      button: true,
-      label: '$title, $subtitle',
-      excludeSemantics: true,
-      child: Material(
-        color: c.card,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 18, 8),
-            child: Row(
-              children: [
-                TypeIcon(type, size: 40),
-                const SizedBox(width: 12),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Theme.of(context).textTheme.titleMedium),
-                    Text(subtitle, style: TextStyle(color: c.muted, fontSize: 14)),
-                  ],
-                ),
-              ],
-            ),
+    final textTheme = Theme.of(context).textTheme;
+    return AppCard(
+      raised: true,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name == 'My baby' ? 'Tell us about your little one' : "Add $name's date of birth", style: textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text('Today and the health passport can then show how old they are.', style: textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: onAdd, child: const Text('Add details')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Instead of an empty day, until anything has been logged.
+class _FirstEntryCard extends StatelessWidget {
+  const _FirstEntryCard({required this.babyName, this.onAdd});
+
+  final String babyName;
+
+  /// Null for a member who may only look.
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final whose = babyName == 'My baby' ? 'your baby' : babyName;
+    return AppCard(
+      raised: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const TypeIcon(EntryType.bottle, size: 52),
+          const SizedBox(height: 16),
+          Text(onAdd == null ? 'Nothing logged yet' : 'Start with the next feed', style: textTheme.headlineSmall),
+          const SizedBox(height: 4),
+          Text(
+            onAdd == null
+                ? 'The day fills in here once the family logs something.'
+                : 'Tap when a feed or diaper change happens, or add one from earlier. '
+                    "Each one fills in $whose's day, so there's nothing to remember.",
+            style: textTheme.bodyMedium,
           ),
-        ),
+          if (onAdd != null) ...[
+            const SizedBox(height: 20),
+            FilledButton(onPressed: onAdd, child: const Text('Log the first entry')),
+          ],
+        ],
       ),
     );
   }
@@ -434,7 +439,8 @@ class _LastFeeding extends StatelessWidget {
     final last = store.lastFeeding;
     if (last == null) return Text('No feeding logged yet.', style: TextStyle(color: c.muted, fontSize: 15));
     final ago = now.difference(last.end.isAfter(now) ? now : last.end);
-    final what = last.type == EntryType.breast ? 'Breastfeeding ${formatDuration(last.breastDuration)}' : '${last.type.shortLabel} ${last.amountMl} ml';
+    final what =
+        last.type == EntryType.breast ? 'Breastfeeding ${formatDuration(last.breastDuration)}' : '${last.type.shortLabel} ${last.amountMl} ml';
     return Text.rich(
       TextSpan(children: [
         const TextSpan(text: 'Last feeding '),
@@ -460,6 +466,13 @@ class _Pills extends StatelessWidget {
       if (totals.diapers > 0) SummaryPill(type: EntryType.diaper, value: '${totals.diapers}', label: totals.diapers == 1 ? 'diaper' : 'diapers'),
     ];
     if (pills.isEmpty) return const SizedBox.shrink();
-    return Wrap(spacing: 8, runSpacing: 8, children: pills);
+    // Two to a row.
+    return LayoutBuilder(
+      builder: (context, box) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [for (final pill in pills) SizedBox(width: (box.maxWidth - 8) / 2, child: pill)],
+      ),
+    );
   }
 }

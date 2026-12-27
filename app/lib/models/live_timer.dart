@@ -14,6 +14,7 @@ class LiveTimer {
     this.right = Duration.zero,
     this.running,
     this.runningSince,
+    this.lastSide,
   });
 
   /// [EntryType.breast] or [EntryType.pump]. Pumping counts in [left].
@@ -29,7 +30,13 @@ class LiveTimer {
   final TimerSide? running;
   final DateTime? runningSince;
 
+  /// The side timed last, kept while paused so a feed knows where it ended.
+  final TimerSide? lastSide;
+
   bool get isRunning => running != null;
+
+  /// False until the first start.
+  bool get hasTime => isRunning || left + right > Duration.zero;
 
   Duration _live(DateTime now) =>
       runningSince == null ? Duration.zero : now.difference(runningSince!).isNegative ? Duration.zero : now.difference(runningSince!);
@@ -43,11 +50,18 @@ class LiveTimer {
   /// Starts [side]; a running side stops first, so only one counts at a time.
   LiveTimer startSide(TimerSide side, DateTime now) {
     final stopped = stop(now);
-    return LiveTimer(type: type, start: stopped.start, left: stopped.left, right: stopped.right, running: side, runningSince: now);
+    return LiveTimer(type: type, start: stopped.start, left: stopped.left, right: stopped.right, running: side, runningSince: now, lastSide: side);
+  }
+
+  /// Pauses [side] when it runs, else starts it. The first start of a new entry
+  /// also sets its start time.
+  LiveTimer toggle(TimerSide side, DateTime now) {
+    if (running == side) return stop(now);
+    return (hasTime ? this : LiveTimer(type: type, start: now)).startSide(side, now);
   }
 
   LiveTimer stop(DateTime now) =>
-      LiveTimer(type: type, start: start, left: leftAt(now), right: rightAt(now));
+      LiveTimer(type: type, start: start, left: leftAt(now), right: rightAt(now), lastSide: lastSide);
 
   /// Replaces the counted time for a side with a typed-in duration.
   LiveTimer edit(TimerSide side, Duration value, DateTime now) {
@@ -57,6 +71,7 @@ class LiveTimer {
       start: stopped.start,
       left: side == TimerSide.right ? stopped.left : value,
       right: side == TimerSide.right ? value : stopped.right,
+      lastSide: lastSide,
     );
   }
 
@@ -67,6 +82,7 @@ class LiveTimer {
         'rightMs': right.inMilliseconds,
         'running': running?.name,
         'runningSince': runningSince?.toIso8601String(),
+        'lastSide': lastSide?.name,
       };
 
   static LiveTimer? fromJson(Map<String, dynamic> json) {
@@ -79,6 +95,7 @@ class LiveTimer {
       right: Duration(milliseconds: (json['rightMs'] as num?)?.toInt() ?? 0),
       running: TimerSide.values.asNameMap()[json['running']],
       runningSince: json['runningSince'] == null ? null : DateTime.parse(json['runningSince'] as String),
+      lastSide: TimerSide.values.asNameMap()[json['lastSide']],
     );
   }
 }

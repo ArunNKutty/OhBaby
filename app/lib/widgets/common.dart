@@ -6,19 +6,32 @@ import '../models/entry.dart';
 import '../theme.dart';
 import 'app_logo.dart';
 
+/// The soft shadow under the cards and buttons on Today.
+const softShadow = [
+  BoxShadow(color: Color(0x0F263241), offset: Offset(0, 1), blurRadius: 2),
+  BoxShadow(color: Color(0x0D263241), offset: Offset(0, 4), blurRadius: 12),
+];
+
 /// The white (or dark) rounded panel most screens are built from.
 class AppCard extends StatelessWidget {
-  const AppCard({super.key, required this.child, this.padding = const EdgeInsets.all(24)});
+  const AppCard({super.key, required this.child, this.padding = const EdgeInsets.all(24), this.raised = false});
 
   final Widget child;
   final EdgeInsetsGeometry padding;
+
+  /// Rounder, with a soft shadow, as on Today.
+  final bool raised;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
       padding: padding,
-      decoration: BoxDecoration(color: context.colors.card, borderRadius: BorderRadius.circular(24)),
+      decoration: BoxDecoration(
+        color: context.colors.card,
+        borderRadius: BorderRadius.circular(raised ? 28 : 24),
+        boxShadow: raised ? softShadow : null,
+      ),
       child: child,
     );
   }
@@ -122,21 +135,24 @@ class SummaryPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(20)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(999)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(iconFor(type), size: 18, color: c.tintFor(type).line),
           const SizedBox(width: 8),
           Flexible(
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(text: value, style: TextStyle(fontWeight: FontWeight.w700, color: c.ink)),
-                TextSpan(text: ' $label', style: TextStyle(color: c.muted)),
-              ]),
-              style: const TextStyle(fontSize: 15),
-              overflow: TextOverflow.ellipsis,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: value, style: TextStyle(fontWeight: FontWeight.w700, color: c.ink)),
+                  TextSpan(text: ' $label', style: TextStyle(color: c.muted)),
+                ]),
+                style: const TextStyle(fontSize: 15),
+              ),
             ),
           ),
         ],

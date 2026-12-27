@@ -65,10 +65,8 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
   /// a new entry also sets its start time to now.
   Future<void> toggle(TimerSide side) async {
     final at = now;
-    if (timer.running == side) return setTimer(timer.stop(at));
-    var base = timer;
-    if (persist && !hasTime) base = LiveTimer(type: timerType, start: at);
-    await setTimer(base.startSide(side, at));
+    if (persist) return setTimer(timer.toggle(side, at));
+    await setTimer(timer.running == side ? timer.stop(at) : timer.startSide(side, at));
   }
 
   Future<void> editSide(TimerSide side, String label) async {
@@ -84,6 +82,7 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
         right: timer.right,
         running: timer.running,
         runningSince: timer.runningSince,
+        lastSide: timer.lastSide,
       ));
 
   Future<void> close() async {
@@ -185,7 +184,7 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
       left: e?.leftDuration ?? Duration.zero,
       right: e?.rightDuration ?? Duration.zero,
     ));
-    endSide = e?.endSide ?? switch (timer.running) {
+    endSide = e?.endSide ?? switch (timer.running ?? timer.lastSide) {
       TimerSide.left => BreastSide.left,
       TimerSide.right => BreastSide.right,
       _ => null,
@@ -289,13 +288,10 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
 }
 
 class PumpSheet extends StatefulWidget {
-  const PumpSheet({super.key, required this.store, this.existing, this.startTimer = false});
+  const PumpSheet({super.key, required this.store, this.existing});
 
   final FeedingStore store;
   final Entry? existing;
-
-  /// Quick add's "Pump · Timer" opens with the timer already running.
-  final bool startTimer;
 
   @override
   State<PumpSheet> createState() => _PumpSheetState();
@@ -323,9 +319,6 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
     leftMl = e?.leftMl ?? 0;
     rightMl = e?.rightMl ?? 0;
     totalMl = e?.amountMl ?? 0;
-    if (widget.startTimer && !timer.isRunning) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => toggle(TimerSide.pump));
-    }
   }
 
   int get amount => perSide ? leftMl + rightMl : totalMl;

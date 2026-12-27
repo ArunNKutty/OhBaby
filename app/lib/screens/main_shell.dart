@@ -116,6 +116,8 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Scaffold(
+      // Today's panel reaches up behind the status bar.
+      backgroundColor: _tab == 0 ? c.panel : c.bg,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -129,7 +131,12 @@ class _MainShellState extends State<MainShell> {
               child: IndexedStack(
                 index: _tab,
                 children: [
-                  TodayScreen(store: widget.store, day: _day, onOpenCalendar: () => setState(() => _tab = 2)),
+                  TodayScreen(
+                    store: widget.store,
+                    day: _day,
+                    onOpenCalendar: () => setState(() => _tab = 2),
+                    onOpenProfile: () => setState(() => _tab = 3),
+                  ),
                   TrendsScreen(store: widget.store, onOpenDay: _openDay),
                   CalendarScreen(store: widget.store),
                   ProfileScreen(store: widget.store, active: _tab == 3),

@@ -56,7 +56,10 @@ enum QuickAction {
   pump,
   bottle,
   wet,
-  dirty;
+  dirty,
+  routine,
+  measurement,
+  medicine;
 
   /// Whether logging [e] is a use of this button.
   bool covers(Entry e) => switch (this) {
@@ -65,6 +68,9 @@ enum QuickAction {
         QuickAction.bottle => e.isBottle,
         QuickAction.wet => e.wet,
         QuickAction.dirty => e.dirty,
+        QuickAction.routine => e.type == EntryType.routine,
+        QuickAction.measurement => e.type == EntryType.other && const {'Weight', 'Height', 'Head size', 'Temperature'}.contains(e.title),
+        QuickAction.medicine => e.type == EntryType.other && const {'Medicine', 'Vaccine'}.contains(e.title),
       };
 }
 

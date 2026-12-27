@@ -167,7 +167,7 @@ class _TodayScreenState extends State<TodayScreen> {
                           if (store.canEdit && (birth == null || store.babyName == 'My baby'))
                             Padding(
                               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                              child: _BabyDetailsCard(name: store.babyName, onAdd: widget.onOpenProfile),
+                              child: _BabyDetailsCard(name: store.babyName, needsBirthDate: birth == null, onAdd: widget.onOpenProfile),
                             ),
                           if (appointment != null)
                             Padding(
@@ -301,9 +301,10 @@ class _PanelCurve extends CustomClipper<Path> {
 
 /// Asks for the name or birthday that is still missing.
 class _BabyDetailsCard extends StatelessWidget {
-  const _BabyDetailsCard({required this.name, required this.onAdd});
+  const _BabyDetailsCard({required this.name, required this.needsBirthDate, required this.onAdd});
 
   final String name;
+  final bool needsBirthDate;
   final VoidCallback onAdd;
 
   @override
@@ -316,8 +317,10 @@ class _BabyDetailsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(name == 'My baby' ? 'Tell us about your little one' : "Add $name's date of birth", style: textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text('Today and the health passport can then show how old they are.', style: textTheme.bodyMedium),
+          if (needsBirthDate) ...[
+            const SizedBox(height: 4),
+            Text('Today and the health passport can then show how old they are.', style: textTheme.bodyMedium),
+          ],
           const SizedBox(height: 12),
           FilledButton(onPressed: onAdd, child: const Text('Add details')),
         ],

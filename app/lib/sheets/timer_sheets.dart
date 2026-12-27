@@ -23,8 +23,12 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
   final notes = TextEditingController();
   String? error;
 
-  /// A new entry keeps its timer in the store; editing one does not.
-  bool get persist => existing == null;
+  /// A new entry keeps its timer in the store; editing one does not. The store
+  /// holds one timer, so a sheet never replaces one counting for the other kind.
+  bool get persist {
+    final stored = store.liveTimer;
+    return existing == null && (stored == null || stored.type == timerType || !stored.hasTime);
+  }
 
   DateTime get now => store.now();
 
@@ -32,7 +36,8 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
     final saved = store.liveTimer;
     timer = existing != null
         ? fromEntry
-        : saved != null && saved.type == timerType
+        // One never started has no start time worth keeping.
+        : saved != null && saved.type == timerType && saved.hasTime
             ? saved
             : LiveTimer(type: timerType, start: now);
     notes.text = existing?.notes ?? '';
@@ -50,22 +55,20 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
     }
   }
 
-  bool get hasTime => timer.isRunning || timer.totalAt(now) > Duration.zero;
-
   Future<void> setTimer(LiveTimer next) async {
     setState(() {
       timer = next;
       error = null;
     });
     _syncTicker();
-    if (persist) await store.setLiveTimer(hasTime ? next : null);
+    if (persist) await store.setLiveTimer(next.hasTime ? next : null);
   }
 
   /// Starts [side], or stops it when it is the one running. The first start of
   /// a new entry also sets its start time to now.
   Future<void> toggle(TimerSide side) async {
     final at = now;
-    if (persist) return setTimer(timer.toggle(side, at));
+    if (existing == null) return setTimer(timer.toggle(side, at));
     await setTimer(timer.running == side ? timer.stop(at) : timer.startSide(side, at));
   }
 
@@ -86,10 +89,11 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
       ));
 
   Future<void> close() async {
-    if (persist && hasTime) {
+    if (existing == null && timer.hasTime) {
       final discard = await confirmDiscardTimer(context);
-      if (discard == null) return;
-      if (discard) await store.setLiveTimer(null);
+      // A timer the store has no room for can only be kept by staying here.
+      if (discard == null || (!discard && !persist)) return;
+      if (discard && persist) await store.setLiveTimer(null);
     }
     if (mounted) Navigator.pop(context, false);
   }

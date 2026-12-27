@@ -383,7 +383,7 @@ Future<bool?> confirmDiscardTimer(BuildContext context) => showDialog<bool>(
         title: const Text('Discard this timer?'),
         content: const Text('The time counted so far will not be saved.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep timing')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep timer')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Discard')),
         ],
       ),

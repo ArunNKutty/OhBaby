@@ -264,8 +264,8 @@ class _LabelledSheetState extends State<LabelledSheet> with _MomentSheet {
 
   bool get isOther => widget.type == EntryType.other;
   List<Preset> get presets => switch (widget.only) {
-        QuickAction.measurement => otherPresets.where((p) => p.numeric).toList(),
-        QuickAction.medicine => otherPresets.where((p) => p.title == 'Medicine' || p.title == 'Vaccine').toList(),
+        QuickAction.measurement => otherPresets.where((p) => measurementOrder.contains(p.title)).toList(),
+        QuickAction.medicine => otherPresets.where((p) => medicineTitles.contains(p.title)).toList(),
         _ => isOther ? otherPresets : routinePresets,
       };
 

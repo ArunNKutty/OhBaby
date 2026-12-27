@@ -155,13 +155,63 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.byTooltip('Discard'));
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('Keep timing'));
+    await tester.tap(find.text('Keep timer'));
     await tester.pump(const Duration(seconds: 1));
     expect(store.liveTimer!.isRunning, isTrue);
     await tester.tap(find.byTooltip('Discard'));
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
+    expect(store.liveTimer, isNull);
+  });
+
+  testWidgets('Today: a pump session saved during a breastfeed leaves its timer running', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await store.setLiveTimer(LiveTimer(type: EntryType.breast, start: testNow).startSide(TimerSide.left, testNow));
+    phoneSize(tester);
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await tap(find.text('Add an entry'));
+    await tap(find.text('Pumping'));
+    await tap(find.text('Start timer'));
+    clock.advance(const Duration(minutes: 3));
+    await tap(find.byTooltip('Close'));
+    await tap(find.text('Keep timer'));
+    expect(find.text('Stop timer'), findsOneWidget, reason: 'there is no room to keep it outside the sheet');
+    await tap(find.text('Save'));
+    expect(store.entries.single.type, EntryType.pump);
+    expect(store.liveTimer!.type, EntryType.breast);
+    expect(store.liveTimer!.running, TimerSide.left);
+  });
+
+  testWidgets('Today: a timer card never started does not date a later feed', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await pumpApp(tester, store);
+    await tester.tap(find.text('Breastfeed'));
+    await tester.pumpAndSettle();
+    clock.advance(const Duration(hours: 5));
+    await tester.tap(find.text('Add an entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Breastfeeding').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Enter Left time'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '7');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Left'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(store.entries.single.start, testNow.add(const Duration(hours: 5)));
     expect(store.liveTimer, isNull);
   });
 

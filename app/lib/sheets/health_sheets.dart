@@ -90,6 +90,8 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
     final typed = medicine ? dose.text.trim() : '';
     final amount = _amount(typed);
     if (typed.isNotEmpty && amount == null) return fail('Enter the dose as a number, or leave it empty.');
+    // 1,000 is a thousand to some and one to others: ask, never guess a dose.
+    if (RegExp(r'^[1-9]\d*,\d{3}$').hasMatch(typed)) return fail('Write a thousand as 1000, and decimals with a dot.');
     // Written one way, so 2,5 and 2.50 ml are the same dose in the passport.
     final number = amount == amount?.roundToDouble() ? '${amount?.round()}' : '$amount';
     await finish(Entry(
@@ -129,6 +131,7 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
                   key: ValueKey(chosen),
                   textEditingController: name,
                   focusNode: nameFocus,
+                  onSelected: (_) => change(() {}),
                   optionsBuilder: (typed) {
                     final q = typed.text.trim().toLowerCase();
                     return names.where((n) => n.toLowerCase().contains(q) && n.toLowerCase() != q);
@@ -221,7 +224,9 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
   Future<void> _save() async {
     final p = chosen;
     if (p == null) return fail('Choose what you measured.');
-    final reading = value.text.trim();
+    final typed = value.text.trim();
+    // Nobody weighs a part of a gram, so the mark in 3,450 g is for thousands.
+    final reading = unit == 'g' ? typed.replaceFirst(RegExp(r'[.,](?=\d{3}$)'), '') : typed;
     // "7 lb 4 oz", typed before this was a number field, may stay as it was.
     final e = existing;
     final kept = reading.isNotEmpty && (reading, p.title, unit) == (e?.value, e?.title, e?.unit);

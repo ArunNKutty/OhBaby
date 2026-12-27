@@ -317,6 +317,28 @@ void main() {
     }
   });
 
+  testWidgets('a comma for thousands never makes a number a thousand times smaller', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, MeasurementSheet(store: store));
+    await tester.tap(find.text('Weight'));
+    await tester.pump();
+    await tester.tap(find.text('g'));
+    await tester.enterText(find.widgetWithText(TextField, 'Weight'), '3,450');
+    await save(tester);
+    expect(store.entries.single.numericValue, 3450);
+
+    await openSheet(tester, MedicineSheet(store: store));
+    await tester.tap(find.text('Medicine'));
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Medicine name'), 'Iron');
+    await tester.enterText(find.widgetWithText(TextField, 'Dose'), '1,000');
+    await save(tester);
+    expect(find.text('Write a thousand as 1000, and decimals with a dot.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Dose'), '0,125');
+    await save(tester);
+    expect(store.entries.last.unit, '0.125 ml');
+  });
+
   testWidgets('medicine: one dose is written one way', (tester) async {
     final store = await newStore();
     for (final (typed, saved) in [('.5', '0.5 ml'), ('0,50', '0.5 ml'), ('5.0', '5 ml'), ('', '')]) {
@@ -364,6 +386,7 @@ void main() {
     expect(find.text('Ibuprofen'), findsNothing);
     await tester.tap(find.text('Paracetamol'));
     await tester.pumpAndSettle();
+    expect(find.text('Add the name of the medicine.'), findsNothing);
     await tester.enterText(find.widgetWithText(TextField, 'Dose'), 'two');
     await save(tester);
     expect(find.text('Enter the dose as a number, or leave it empty.'), findsOneWidget);

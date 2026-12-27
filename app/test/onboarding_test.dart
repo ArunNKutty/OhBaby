@@ -79,7 +79,9 @@ void main() {
         return http.Response(
             jsonEncode(request.url.path.endsWith('/status') ? {'configured': true, 'web': {}} : {}), 200);
       }));
+      var synced = false;
       store.performSync = () async {
+        synced = true;
         if (existing) await store.adoptBaby('baby-1', 'River');
       };
       await tester.pumpWidget(MaterialApp(
@@ -89,8 +91,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Dad'));
       await tester.tap(find.text('Dad'));
+      store.setSyncing(true); // Another sync is under way: wait for it.
       await tester.tap(find.text('Continue'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(synced, isFalse);
+      store.setSyncing(false);
       await tester.pumpAndSettle();
+      expect(synced, isTrue);
 
       expect(find.byType(MainShell), existing ? findsOneWidget : findsNothing);
       expect(patches.any((p) => p['relationship'] == 'Dad' && p['baby_id'] == 'baby-1'), existing);

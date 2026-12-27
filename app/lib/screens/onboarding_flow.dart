@@ -79,6 +79,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     setState(() => _busy = true);
     try {
       if (await completeRedirectSignIn(store, status)) {
+        // Before anything can fail: a signed-in parent must not get the sign-up form.
+        _signedInOnSetup = true;
         if (_parentName.text.trim().isNotEmpty && _relationship != null) {
           await _afterGoogleSignIn();
         } else {

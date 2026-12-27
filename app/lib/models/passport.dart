@@ -76,16 +76,6 @@ class Passport {
   }) {
     final newest = entries.toList()..sort((a, b) => b.start.compareTo(a.start));
 
-    // One series per title and unit, so kg is never compared with lb. A dose is
-    // not a measurement of the baby, even when it is a number.
-    final measured = newest.where((e) => e.title != 'Medicine' && e.title != 'Vaccine');
-    final readings = [
-      for (final unit in {for (final e in measured) e.unit}) ...trends.measurements(measured.where((e) => e.unit == unit)),
-    ]..sort((a, b) {
-        final byRank = measurementRank(a.title).compareTo(measurementRank(b.title));
-        return byRank != 0 ? byRank : b.latest.at.compareTo(a.latest.at);
-      });
-
     final uses = <String, List<Entry>>{};
     final names = <String, String>{};
     for (final e in newest) {
@@ -121,7 +111,7 @@ class Passport {
       birth: birth,
       now: now,
       days: days,
-      measurements: readings,
+      measurements: trends.measurements(entries),
       vaccines: [
         for (final e in newest)
           if (e.type == EntryType.other && e.title == 'Vaccine') e,

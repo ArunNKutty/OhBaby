@@ -363,7 +363,7 @@ class PresetChip extends StatelessWidget {
 }
 
 /// Asks how many minutes a side took. Null when cancelled.
-Future<Duration?> askMinutes(BuildContext context, String title, Duration current) async {
+Future<Duration?> askMinutes(BuildContext context, String title, Duration current, {int max = 600}) async {
   final text = await askText(
     context,
     title: title,
@@ -375,7 +375,7 @@ Future<Duration?> askMinutes(BuildContext context, String title, Duration curren
   );
   if (text == null) return null;
   final minutes = int.tryParse(text.trim()) ?? 0;
-  return Duration(minutes: minutes.clamp(0, 600));
+  return Duration(minutes: minutes.clamp(0, max));
 }
 
 /// "Discard this timer?" Resolves to true to discard, false to keep it running.

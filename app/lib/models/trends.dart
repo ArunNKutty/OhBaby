@@ -69,8 +69,8 @@ enum QuickAction {
         QuickAction.wet => e.wet,
         QuickAction.dirty => e.dirty,
         QuickAction.routine => e.type == EntryType.routine,
-        QuickAction.measurement => e.type == EntryType.other && measurementOrder.contains(e.title),
-        QuickAction.medicine => e.type == EntryType.other && medicineTitles.contains(e.title),
+        QuickAction.measurement => e.type == EntryType.other && OtherKind.of(e.title) == OtherKind.measurement,
+        QuickAction.medicine => e.type == EntryType.other && OtherKind.of(e.title) == OtherKind.medicine,
       };
 }
 
@@ -244,7 +244,7 @@ class Reading {
   final double value;
 }
 
-/// The latest numbers logged under Other for one title, such as weight.
+/// The numbers logged for one title and unit, such as weight in kg.
 class Measurement {
   const Measurement({required this.title, required this.unit, required this.readings});
 
@@ -264,8 +264,20 @@ class Measurement {
 
 const measurementOrder = ['Weight', 'Height', 'Head size', 'Temperature'];
 
-/// Presets the Medicine quick button offers.
-const medicineTitles = {'Medicine', 'Vaccine'};
+/// The categories shown for entries stored as [EntryType.other]. They follow
+/// from the title, so entries logged before the categories existed, or by an
+/// older version of the app, are sorted too.
+enum OtherKind {
+  medicine,
+  measurement,
+  other;
+
+  static OtherKind of(String title) => switch (title) {
+        'Medicine' || 'Vaccine' => medicine,
+        _ when measurementOrder.contains(title) => measurement,
+        _ => other,
+      };
+}
 
 /// Where a reading sorts: the usual growth readings come first, in this order.
 int measurementRank(String title) {
@@ -273,25 +285,28 @@ int measurementRank(String title) {
   return i < 0 ? measurementOrder.length : i;
 }
 
-/// Numbers logged under Other, grouped by title. The usual growth readings come first.
+/// Numbers logged as a measurement or under Other, one series per title and
+/// unit so kg is never compared with lb. A dose is not a measurement. The usual
+/// growth readings come first, then the latest.
 List<Measurement> measurements(Iterable<Entry> all) {
-  final byTitle = <String, List<Entry>>{};
+  final series = <(String, String), List<Entry>>{};
   for (final e in all) {
     if (e.type != EntryType.other || e.numericValue == null || e.title.isEmpty) continue;
-    byTitle.putIfAbsent(e.title, () => []).add(e);
+    if (OtherKind.of(e.title) == OtherKind.medicine) continue;
+    series.putIfAbsent((e.title, e.unit), () => []).add(e);
   }
   final out = [
-    for (final MapEntry(key: title, value: list) in byTitle.entries)
+    for (final MapEntry(key: (title, unit), value: list) in series.entries)
       Measurement(
         title: title,
-        unit: (list..sort((a, b) => a.start.compareTo(b.start))).last.unit,
-        readings: [for (final e in list) Reading(e.start, e.numericValue!)],
+        unit: unit,
+        readings: [for (final e in list..sort((a, b) => a.start.compareTo(b.start))) Reading(e.start, e.numericValue!)],
       ),
   ];
   return out
     ..sort((a, b) {
       final byRank = measurementRank(a.title).compareTo(measurementRank(b.title));
-      return byRank != 0 ? byRank : a.title.compareTo(b.title);
+      return byRank != 0 ? byRank : b.latest.at.compareTo(a.latest.at);
     });
 }
 
@@ -323,11 +338,11 @@ String formatCompact(Duration d) {
   return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
 
-/// "05:07" for a running timer.
+/// "05:07" for a running timer, "1:05:07" from an hour.
 String formatClock(Duration d) {
-  final m = d.inMinutes.toString().padLeft(2, '0');
+  final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
   final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-  return '$m:$s';
+  return [if (d.inHours > 0) '${d.inHours}', m, s].join(':');
 }
 
 /// "+0.2 kg", "−0.3 °C", "+1.5 cm".

@@ -57,8 +57,8 @@ class Entry {
   final EntryType type;
   final DateTime start;
 
-  /// The same as [start] for things logged at one moment (diapers, routines,
-  /// measurements, bottles without a duration).
+  /// The same as [start] for things logged at one moment (diapers, measurements,
+  /// routines and bottles without a duration).
   final DateTime end;
 
   /// Breastfeeding.
@@ -80,7 +80,8 @@ class Entry {
   /// Routines and Other: what was logged ("Bath", "Weight", a custom name).
   final String title;
 
-  /// Other: the reading and its unit ("4.87" "kg", "Hepatitis B" "").
+  /// Other: the reading and its unit ("4.87" "kg"), or the medicine or vaccine
+  /// and its dose ("Paracetamol" "2.5 ml", "Hepatitis B" "").
   final String value;
   final String unit;
 
@@ -169,7 +170,7 @@ class Entry {
           mins(pumpDuration),
         ].where((s) => s.isNotEmpty).join(' · '),
       EntryType.diaper => [diaper?.label ?? '', if (rash) 'Rash'].where((s) => s.isNotEmpty).join(' · '),
-      EntryType.routine => '',
+      EntryType.routine => mins(_window),
       EntryType.other => [value, unit].where((s) => s.isNotEmpty).join(' '),
     };
   }

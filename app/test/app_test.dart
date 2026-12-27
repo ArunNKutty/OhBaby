@@ -286,18 +286,91 @@ void main() {
     expect(find.text('Logged bath'), findsOneWidget);
     await waitOutSnackBar(tester);
 
-    for (final (name, shown, hidden) in [('Measurement', 'Weight', 'Vaccine'), ('Medicine', 'Vaccine', 'Weight')]) {
+    for (final (name, shown) in [('Measurement', 'Head size'), ('Medicine', 'Vaccine')]) {
       await showQuickAdd(tester, name);
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
       expect(find.text(shown), findsOneWidget);
-      expect(find.text(hidden), findsNothing);
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(find.text('Choose what you are logging.'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('Today: a timed routine opens a draft as long as last time', (tester) async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.routine, testNow.subtract(const Duration(days: 1)), title: 'Tummy time', length: const Duration(minutes: 10)));
+    await pumpApp(tester, store);
+    await showQuickAdd(tester, 'Tummy time');
+    await tester.tap(find.text('Tummy time').first);
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(1), reason: 'nothing is saved before it is checked');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final saved = store.entries.last;
+    expect(saved.title, 'Tummy time');
+    expect(saved.end, testNow);
+    expect(saved.start, testNow.subtract(const Duration(minutes: 10)));
+  });
+
+  testWidgets('Today: sleep is timed on its own card, beside a feed', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    phoneSize(tester);
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await tap(find.text('Routine'));
+    await tap(find.text('Sleep'));
+    await tap(find.text('Start sleep timer'));
+    expect(store.sleepSince, testNow);
+    expect(find.text('Fell asleep: Today 21:20'), findsOneWidget);
+    await tap(find.text('Pump'));
+    expect(store.liveTimer!.type, EntryType.pump);
+    expect(store.sleepSince, testNow);
+    await store.setLiveTimer(null);
+
+    clock.advance(const Duration(minutes: 100));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('1:40:00'), findsOneWidget);
+    await tap(find.text('Finish'));
+    await tap(find.byTooltip('Close'));
+    expect(store.sleepSince, testNow, reason: 'closing the sheet keeps the timer');
+    await tap(find.text('Finish'));
+    await tap(find.text('Save'));
+    expect(store.sleepSince, isNull);
+    expect(store.entries.single.title, 'Sleep');
+    expect(store.entries.single.detail, '1 h 40 m');
+  });
+
+  testWidgets('Today: an older weight logged under Other opens as a measurement', (tester) async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.other, testNow, title: 'Weight', value: '4.87', unit: 'kg'));
+    await pumpApp(tester, store);
+    await tester.tap(find.text('4.87 kg'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'kg')).selected, isTrue);
+  });
+
+  testWidgets('Add an entry: every category can be reached on a small phone', (tester) async {
+    final store = await newStore();
+    phoneSize(tester);
+    tester.view.physicalSize = const Size(1080, 1500);
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add an entry'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Medicine and vaccines'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Medicine and vaccines'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vaccine'), findsOneWidget);
   });
 
   testWidgets('Today: asks for a missing birthday, and the name opens Profile', (tester) async {

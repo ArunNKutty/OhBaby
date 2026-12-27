@@ -53,7 +53,7 @@ class _TodayScreenState extends State<TodayScreen> {
   void initState() {
     super.initState();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && (store.liveTimer?.isRunning == true || !isSameDay(store.now(), _painted))) setState(() {});
+      if (mounted && (store.liveTimer?.isRunning == true || store.sleepSince != null || !isSameDay(store.now(), _painted))) setState(() {});
     });
   }
 
@@ -125,6 +125,7 @@ class _TodayScreenState extends State<TodayScreen> {
         final appointment = store.bannerAppointment;
         final entries = entriesOnDay(store.entries, day).where((e) => !_pendingDelete.contains(e.id)).toList().reversed.toList();
         final timer = store.liveTimer;
+        final sleepSince = store.sleepSince;
         final birth = store.birthDate;
         final age = birth == null ? '' : ageLabel(birth, now);
         return Material(
@@ -184,6 +185,11 @@ class _TodayScreenState extends State<TodayScreen> {
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                                 child: TimerCard(store: store, timer: timer),
+                              ),
+                            if (sleepSince != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                                child: TimerCard.sleep(store: store, since: sleepSince),
                               ),
                             const Padding(padding: EdgeInsets.fromLTRB(20, 22, 20, 10), child: SectionLabel('Quick add')),
                             QuickAdd(store: store, onLog: _quickSave),

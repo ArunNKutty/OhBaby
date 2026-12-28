@@ -66,12 +66,14 @@ class BabyPhotoButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final onTap = store.canEdit ? () => chooseBabyPhoto(context, store, onResult, pickPhoto: pickPhoto) : null;
     return Semantics(
       button: store.canEdit,
+      onTap: onTap,
       label: !store.canEdit ? "Baby's photo" : store.babyPhoto == null ? 'Add a photo' : 'Change photo',
       excludeSemantics: true,
       child: GestureDetector(
-        onTap: store.canEdit ? () => chooseBabyPhoto(context, store, onResult, pickPhoto: pickPhoto) : null,
+        onTap: onTap,
         child: Stack(
           clipBehavior: Clip.none,
           children: [

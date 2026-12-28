@@ -219,6 +219,8 @@ void main() {
         kind: OnboardingKind.returningUser,
         step: babyStep,
         pickPhoto: () async => fails ? throw Exception('no access') : XFile.fromData(photo));
+    // The picture itself can be pressed with a screen reader too.
+    expect(tester.widget<Semantics>(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Add a photo')).properties.onTap, isNotNull);
     await tap(tester, 'Add a photo');
     expect(find.text('The photo could not be added.'), findsOneWidget);
     fails = false;

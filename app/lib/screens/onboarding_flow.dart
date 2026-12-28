@@ -18,6 +18,7 @@ import '../widgets/account_form.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
 import '../widgets/relationship_picker.dart';
+import 'join_family.dart';
 import 'main_shell.dart';
 
 /// Multi-step onboarding for new accounts, invite links, and signed-in parents.
@@ -42,7 +43,9 @@ class OnboardingFlow extends StatefulWidget {
 }
 
 class _OnboardingFlowState extends State<OnboardingFlow> {
-  late int _step = widget.initialStep.clamp(0, onboardingStepCount(widget.kind) - 1);
+  /// Changes when an invite is refused: they then set up a baby of their own.
+  late OnboardingKind _kind = widget.kind;
+  late int _step = widget.initialStep.clamp(0, onboardingStepCount(_kind) - 1);
   late final _parentName = TextEditingController(text: _initialName());
   final _babyName = TextEditingController();
   final _email = TextEditingController();
@@ -248,7 +251,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     await SyncService(store).syncAfterRunning();
     if (!mounted) return;
     // A failed sync looks like an empty account: show the error so they can retry.
-    if (widget.kind != OnboardingKind.inviteNewUser && syncLeftAccountUnknown(store)) {
+    if (_kind != OnboardingKind.inviteNewUser && syncLeftAccountUnknown(store)) {
       throw ApiException(store.syncError ?? 'Still syncing your account. Try again in a moment.');
     }
     if (!needsOnboarding(store)) {
@@ -257,14 +260,24 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       return _openHome();
     }
     if (_parentName.text.trim().isEmpty) _parentName.text = _initialName();
-    _goTo(_relationship == null || !showsBabyStep(widget.kind) ? relationshipStep : babyStep);
+    _goTo(_relationship == null || !showsBabyStep(_kind) ? relationshipStep : babyStep);
   }
 
   Future<void> _submitRelationship() async {
     if (store.userDisplayName.isEmpty && _parentName.text.trim().isEmpty) return _fail('Enter your name.');
     if (_relationship == null) return _fail('Choose who you are to the baby.');
     await _run(() async {
-      if (!showsBabyStep(widget.kind)) return _completeInviteJoin();
+      if (!showsBabyStep(_kind)) {
+        try {
+          return await _completeInviteJoin();
+        } on ApiException catch (e) {
+          final refusal = inviteRefusal(e);
+          if (refusal == null || !mounted) rethrow;
+          takeInvite();
+          _kind = OnboardingKind.returningUser;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refusal)));
+        }
+      }
       await store.setUserProfile(relationship: _relationship);
       await _openHomeAfterAuth();
     }, 'Something went wrong. Please try again.');
@@ -345,7 +358,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         ),
       relationshipStep => _RelationshipStep(
           name: store.userDisplayName.isEmpty ? _parentName : null,
-          joining: !showsBabyStep(widget.kind),
+          joining: !showsBabyStep(_kind),
           relationship: _relationship,
           onRelationship: (r) => setState(() {
             _relationship = r;
@@ -372,7 +385,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   ),
                   Expanded(
                     child: Center(
-                      child: signingIn ? null : _Dots(active: _step, count: onboardingStepCount(widget.kind)),
+                      child: signingIn ? null : _Dots(active: _step, count: onboardingStepCount(_kind)),
                     ),
                   ),
                   if (_step < accountStep && !store.signedIn)

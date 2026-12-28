@@ -194,9 +194,12 @@ void main() {
     await tap(tester, 'Continue');
     expect(find.text('Choose who you are to the baby.'), findsOneWidget);
     await tap(tester, 'Other');
-    await tester.enterText(find.byType(TextField).last, 'Godmother');
+    // Passing a chip's own word on the way keeps the field open.
+    await tester.enterText(find.byType(TextField).last, 'Mum');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Mum\'s friend');
     await tap(tester, 'Continue');
-    expect(store.membershipRelationship, 'Godmother');
+    expect(store.membershipRelationship, 'Mum\'s friend');
     expect(find.text('Baby\'s name'), findsOneWidget);
   });
 
@@ -234,6 +237,28 @@ void main() {
     expect(pendingInvite, isNull);
     expect(find.byType(MainShell), findsOneWidget);
   });
+
+  for (final status in [404, 409]) {
+    testWidgets('a refused invite ($status) says why and goes on to a baby of their own', (tester) async {
+      phoneSize(tester);
+      saveInvite('https://app.example/#/j/AbC-0123456789_xyzABCD');
+      addTearDown(() => saveInvite(null));
+      final store = await newStore(onboardingComplete: false);
+      store.api = ApiClient(httpClient: MockClient((request) async =>
+          http.Response('{}', request.url.path.endsWith('/accept') ? status : 200)));
+      store.performSync = () async {};
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: OnboardingFlow(store: store, kind: OnboardingKind.inviteNewUser, initialStep: relationshipStep),
+      ));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Nanny');
+      await tap(tester, 'Continue');
+      expect(find.textContaining(status == 404 ? 'invalid, expired' : 'already have a family'), findsOneWidget);
+      expect(find.text('Baby\'s name'), findsOneWidget);
+      expect(pendingInvite, isNull);
+    });
+  }
 
   testWidgets('no step overflows on a small phone with large text', (tester) async {
     tester.view.physicalSize = const Size(320, 568);

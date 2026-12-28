@@ -18,7 +18,8 @@ class RelationshipPicker extends StatefulWidget {
 class _RelationshipPickerState extends State<RelationshipPicker> {
   static const _other = 'Other';
 
-  bool get _isOther => widget.selected != null && (widget.selected == _other || !onboardingRelationships.contains(widget.selected));
+  // Set by the chips, not by the word: someone typing "Mum's friend" passes "Mum".
+  late bool _isOther = widget.selected != null && (widget.selected == _other || !onboardingRelationships.contains(widget.selected));
 
   late final _own = TextEditingController(text: _isOther && widget.selected != _other ? widget.selected : '');
 
@@ -42,8 +43,11 @@ class _RelationshipPickerState extends State<RelationshipPicker> {
             for (final role in onboardingRelationships)
               ChoiceChip(
                 label: Text(role),
-                selected: role == _other ? _isOther : role == widget.selected,
-                onSelected: (_) => widget.onChanged(role == _other ? _ownWord : role),
+                selected: role == _other ? _isOther : !_isOther && role == widget.selected,
+                onSelected: (_) {
+                  setState(() => _isOther = role == _other);
+                  widget.onChanged(_isOther ? _ownWord : role);
+                },
               ),
           ],
         ),

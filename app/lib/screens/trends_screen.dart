@@ -84,32 +84,17 @@ class _TrendsScreenState extends State<TrendsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final birth = store.birthDate;
         return CustomScrollView(
           slivers: [
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: BabyHeader(
-                name: store.babyName,
-                age: birth == null ? '' : ageLabel(birth, store.now()),
-                photo: store.babyPhoto,
-                textScaler: MediaQuery.textScalerOf(context),
-                onTap: widget.onOpenProfile,
-              ),
-            ),
+            BabySliverHeader(store: store, onTap: widget.onOpenProfile),
             SliverPadding(
               padding: const EdgeInsets.only(bottom: 40),
               sliver: SliverList.list(children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
-                  child: Text('Trends', style: textTheme.headlineLarge),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                   child: AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

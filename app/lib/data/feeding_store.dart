@@ -568,6 +568,7 @@ class FeedingStore extends ChangeNotifier {
     'live_timer',
     'sleep_since',
     'dismissed_appointments',
+    'membership_relationship',
   };
 
   /// Whether this phone shows a family's baby, and may change its log.

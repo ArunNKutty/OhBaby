@@ -116,8 +116,8 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Scaffold(
-      // Today's panel reaches up behind the status bar.
-      backgroundColor: _tab == 0 ? c.panel : c.bg,
+      // The baby header reaches up behind the status bar. Profile has none.
+      backgroundColor: _tab == 3 ? c.bg : c.panel,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -125,22 +125,25 @@ class _MainShellState extends State<MainShell> {
             ListenableBuilder(
               listenable: widget.store,
               builder: (context, _) =>
-                  widget.store.storageReady ? const SizedBox.shrink() : LinearProgressIndicator(minHeight: 3, color: c.primary),
+                  widget.store.storageReady ? const SizedBox.shrink() : LinearProgressIndicator(minHeight: 3, color: c.accent),
             ),
             Expanded(
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  TodayScreen(
-                    store: widget.store,
-                    day: _day,
-                    onOpenCalendar: () => setState(() => _tab = 2),
-                    onOpenProfile: () => setState(() => _tab = 3),
-                  ),
-                  TrendsScreen(store: widget.store, onOpenDay: _openDay, onOpenProfile: () => setState(() => _tab = 3)),
-                  CalendarScreen(store: widget.store),
-                  ProfileScreen(store: widget.store, active: _tab == 3),
-                ],
+              child: Material(
+                color: c.bg,
+                child: IndexedStack(
+                  index: _tab,
+                  children: [
+                    TodayScreen(
+                      store: widget.store,
+                      day: _day,
+                      onOpenCalendar: () => setState(() => _tab = 2),
+                      onOpenProfile: () => setState(() => _tab = 3),
+                    ),
+                    TrendsScreen(store: widget.store, onOpenDay: _openDay, onOpenProfile: () => setState(() => _tab = 3)),
+                    CalendarScreen(store: widget.store, onOpenProfile: () => setState(() => _tab = 3)),
+                    ProfileScreen(store: widget.store, active: _tab == 3),
+                  ],
+                ),
               ),
             ),
           ],

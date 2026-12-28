@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
+import 'package:baby_feed_tracker/models/appointment.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/models/live_timer.dart';
 import 'package:baby_feed_tracker/models/trends.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
+import 'package:baby_feed_tracker/screens/profile_screen.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
+import 'package:baby_feed_tracker/theme.dart';
 import 'package:baby_feed_tracker/widgets/timeline.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +68,9 @@ void main() {
     for (var i = 1; i <= 12; i++) {
       await store.upsert(entry(EntryType.bottle, testNow.subtract(Duration(minutes: i * 30)), ml: 60));
     }
+    for (var i = 1; i <= 5; i++) {
+      await store.saveAppointment(Appointment(id: 'a$i', kind: AppointmentKind.checkup, title: 'Visit $i', start: testNow.add(Duration(days: i)), updatedAt: testNow));
+    }
     await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
     await tester.pumpAndSettle();
     final name = find.text('Bea');
@@ -82,14 +89,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(name).height, bigName);
 
-    // Trends has the same header.
-    await tester.tap(find.text('Trends').last);
+    // Trends and Calendar have the same header, and no title besides the tab.
+    for (final tab in ['Trends', 'Calendar']) {
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+      expect(find.text(tab), findsOneWidget);
+      // No strip of another colour behind the status bar.
+      expect(tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor, AppColors.light.panel);
+      expect(tester.getSize(name).height, bigName);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(age, findsNothing);
+      expect(tester.getTopLeft(name).dy, inInclusiveRange(0, 40));
+    }
+    await tester.tap(name);
     await tester.pumpAndSettle();
-    expect(tester.getSize(name).height, bigName);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
-    await tester.pumpAndSettle();
-    expect(age, findsNothing);
-    expect(tester.getTopLeft(name).dy, inInclusiveRange(0, 40));
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Date of birth'), findsOneWidget);
   });
 
   testWidgets('Today: add a bottle from "Add an entry"', (tester) async {
@@ -606,7 +622,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.themeMode, ThemeMode.dark);
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode, ThemeMode.dark);
-    expect(find.text('Everything you log is saved to parent@example.com.'), findsOneWidget);
+    expect(find.text('parent@example.com'), findsOneWidget);
+  });
+
+  testWidgets('Profile: the relationship can be changed, and a failed save keeps the page open', (tester) async {
+    final store = await newStore();
+    var online = false;
+    final saved = <Object?>[];
+    store.api = ApiClient(
+      base: 'http://api.test',
+      httpClient: MockClient((req) async {
+        if (req.url.path == '/v1/auth/refresh') {
+          return http.Response(jsonEncode({'access_token': 'new', 'refresh_token': 'next'}), 200);
+        }
+        if (req.method != 'PATCH') return http.Response(jsonEncode({'invites': []}), 200);
+        if (!online) throw http.ClientException('offline');
+        // An expired session is refreshed on the way.
+        if (req.headers['Authorization'] != 'Bearer new') return http.Response('', 401);
+        saved.add(jsonDecode(req.body));
+        return http.Response('{}', 200);
+      }),
+    );
+    phoneSize(tester);
+    await store.setBabyAccess(team: true, canEdit: false);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: ProfileScreen(store: store))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relationship'));
+    await tester.pumpAndSettle();
+    expect(find.text('Who are you to the baby?'), findsOneWidget);
+    await tester.tap(find.text('Grandparent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(store.membershipRelationship, 'Dad');
+
+    online = true;
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Who are you to the baby?'), findsNothing);
+    expect(find.text('Grandparent'), findsOneWidget);
+    expect(saved, [{'relationship': 'Grandparent', 'baby_id': store.babyId}]);
+  });
+
+  testWidgets('Profile: going back while the relationship saves leaves Profile open', (tester) async {
+    final store = await newStore();
+    final answer = Completer<http.Response>();
+    store.api = ApiClient(
+      base: 'http://api.test',
+      httpClient: MockClient((req) async => req.method == 'PATCH' ? answer.future : http.Response(jsonEncode({'invites': []}), 200)),
+    );
+    phoneSize(tester);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: ProfileScreen(store: store))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relationship'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // The answer comes in while the page is still closing.
+    answer.complete(http.Response('{}', 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Date of birth'), findsOneWidget);
   });
 
   testWidgets('Profile: log out goes back to login', (tester) async {

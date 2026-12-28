@@ -150,7 +150,7 @@ class _TimerButton extends StatelessWidget {
       button: true,
       selected: running,
       child: Material(
-        color: running ? c.primary : c.pill,
+        color: running ? c.accent : c.pill,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),

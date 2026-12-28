@@ -128,20 +128,10 @@ class _TodayScreenState extends State<TodayScreen> {
         final timer = store.liveTimer;
         final sleepSince = store.sleepSince;
         final birth = store.birthDate;
-        final age = birth == null ? '' : ageLabel(birth, now);
         return Material(
             color: context.colors.bg,
             child: CustomScrollView(slivers: [
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: BabyHeader(
-                  name: store.babyName,
-                  age: age,
-                  photo: store.babyPhoto,
-                  textScaler: MediaQuery.textScalerOf(context),
-                  onTap: widget.onOpenProfile,
-                ),
-              ),
+              BabySliverHeader(store: store, onTap: widget.onOpenProfile),
               SliverList.list(children: [
                 ClipPath(
                   clipper: const _PanelCurve(),

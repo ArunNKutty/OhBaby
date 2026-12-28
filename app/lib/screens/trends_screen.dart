@@ -280,7 +280,7 @@ class _Card extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
-                          child: Text(card.value, maxLines: 1, style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w700)),
+                          child: Text(card.value, maxLines: 1, style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w800)),
                         ),
                       ),
                       if (canOpen) Icon(Icons.chevron_right_rounded, size: 20, color: c.muted),
@@ -324,14 +324,16 @@ class DaySummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    Widget item(EntryType type, String text) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(iconFor(type), size: oneLine ? 16 : 20, color: c.tintFor(type).line),
-            SizedBox(width: oneLine ? 4 : 6),
-            Text(text, style: TextStyle(color: c.ink, fontSize: oneLine ? 14 : 16, fontWeight: FontWeight.w700)),
-          ],
-        );
+    Widget item(EntryType type, String text) => oneLine
+        ? _RowItem(iconFor(type), c.tintFor(type).line, text)
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(iconFor(type), size: 20, color: c.tintFor(type).line),
+              const SizedBox(width: 6),
+              Text(text, style: TextStyle(color: c.ink, fontSize: 16, fontWeight: FontWeight.w700)),
+            ],
+          );
     final t = totals;
     final items = [
       if (t.breast > Duration.zero) item(EntryType.breast, formatCompact(t.breast)),
@@ -343,11 +345,64 @@ class DaySummary extends StatelessWidget {
       return FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
-        child: Row(children: [for (final (i, w) in items.indexed) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 10), child: w)]),
+        child: Row(children: [for (final (i, w) in items.indexed) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 14), child: w)]),
       );
     }
     return Wrap(spacing: 16, runSpacing: 6, children: items);
   }
+}
+
+/// A small icon and its words in an "Each day" row.
+class _RowItem extends StatelessWidget {
+  const _RowItem(this.icon, this.color, this.text);
+
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(text, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+          ),
+        ],
+      );
+}
+
+/// What a day had besides feeds, pumping and diapers: one item for each routine,
+/// medicine, measurement and so on, routines first.
+List<Widget> _otherItems(BuildContext context, List<Entry> entries) {
+  final groups = <(EntryType, String), List<Entry>>{};
+  for (final type in [EntryType.routine, EntryType.other]) {
+    for (final e in entries) {
+      if (e.type == type) groups.putIfAbsent((type, e.heading), () => []).add(e);
+    }
+  }
+  return [
+    for (final list in groups.values) _groupItem(context, list),
+  ];
+}
+
+/// "Bath", "Bath ×2", "Sleep 2h 5m", "Weight 4.87 kg".
+Widget _groupItem(BuildContext context, List<Entry> list) {
+  final first = list.first;
+  final time = list.fold(Duration.zero, (total, e) => total + e.routineDuration);
+  final text = first.type != EntryType.routine && first.detail.isNotEmpty
+      ? '${first.heading} ${first.detail}'
+      : time > Duration.zero
+          ? '${first.heading} ${formatCompact(time)}'
+          : list.length > 1
+              ? '${first.heading} ×${list.length}'
+              : first.heading;
+  return _RowItem(
+    presetIcon(first.title, iconFor(first.type)),
+    context.colors.tint(tintKindOf(first.type, OtherKind.of(first.title))).line,
+    text,
+  );
 }
 
 class _DayRow extends StatelessWidget {
@@ -362,11 +417,12 @@ class _DayRow extends StatelessWidget {
     final c = context.colors;
     final t = row.totals;
     final hasTotals = t.breast > Duration.zero || t.bottleMl > 0 || t.pumpedMl > 0 || t.diapers > 0;
-    final n = row.entries.length;
+    final others = _otherItems(context, row.entries);
+    final note = TextStyle(color: c.muted, fontSize: 13);
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
           children: [
             SizedBox(
@@ -374,20 +430,28 @@ class _DayRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(isSameDay(row.day, now) ? 'Today' : DateFormat('EEE').format(row.day), style: TextStyle(color: c.muted, fontSize: 14)),
-                  Text(DateFormat('d MMM').format(row.day), style: Theme.of(context).textTheme.titleMedium),
+                  Text(isSameDay(row.day, now) ? 'Today' : DateFormat('EEE').format(row.day), style: TextStyle(color: c.muted, fontSize: 11)),
+                  Text(
+                    DateFormat('d MMM').format(row.day),
+                    style: TextStyle(color: c.ink, fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
                 ],
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: n == 0
-                  ? Text('Nothing logged', style: TextStyle(color: c.muted, fontSize: 16))
-                  : hasTotals
-                      ? DaySummary(totals: t, oneLine: true)
-                      : Text(n == 1 ? '1 entry' : '$n entries', style: TextStyle(color: c.ink, fontSize: 16)),
+              child: !hasTotals && others.isEmpty
+                  ? Text('Nothing logged', style: note)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (hasTotals) DaySummary(totals: t, oneLine: true),
+                        if (hasTotals && others.isNotEmpty) const SizedBox(height: 6),
+                        if (others.isNotEmpty) Wrap(spacing: 12, runSpacing: 4, children: others),
+                      ],
+                    ),
             ),
-            Icon(Icons.chevron_right_rounded, color: c.muted),
+            Icon(Icons.chevron_right_rounded, size: 20, color: c.muted),
           ],
         ),
       ),

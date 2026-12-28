@@ -545,7 +545,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add a card (11)'));
     await tester.pumpAndSettle();
-    final last = find.text('Tummy time');
+    final last = find.widgetWithText(ListTile, 'Tummy time');
     await tester.scrollUntilVisible(last, 100, scrollable: find.byType(Scrollable).last);
     await tester.pumpAndSettle();
     await tester.tap(last);
@@ -562,10 +562,14 @@ void main() {
     expect(find.text('Your patterns will show up here'), findsOneWidget);
     await store.upsert(entry(EntryType.bottle, DateTime(2026, 10, 12, 9), ml: 280));
     await store.upsert(entry(EntryType.routine, DateTime(2026, 10, 12, 18), title: 'Bath'));
+    await store.upsert(entry(EntryType.routine, DateTime(2026, 10, 12, 19), title: 'Bath'));
     await tester.pumpAndSettle();
+    // The 7 days up to today, a Tuesday, not a calendar week.
+    expect(find.text('7 – 13 Oct 2026'), findsOneWidget);
     await tester.tap(find.byTooltip('Previous 7 days'));
     await tester.pumpAndSettle();
     expect(find.text('7 days to 6 Oct'), findsOneWidget);
+    expect(find.text('30 Sep – 6 Oct 2026'), findsOneWidget);
     await tester.tap(find.byTooltip('Next 7 days'));
     await tester.pumpAndSettle();
     expect(find.text('Last 7 days'), findsOneWidget);
@@ -575,6 +579,7 @@ void main() {
     await tester.scrollUntilVisible(monday, 300, scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(monday);
     await tester.pumpAndSettle();
+    expect(find.text('Bath ×2'), findsOneWidget);
     await tester.tap(monday);
     await tester.pumpAndSettle();
     // The day opens in a drawer with its timeline.

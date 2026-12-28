@@ -60,14 +60,18 @@ func (s *Store) RevokeInvite(ctx context.Context, user, baby, id string) error {
 }
 
 // Family lists the people invited to the baby. Any member sees who joined; only
-// the owner sees the pending invites and their codes.
+// the owner sees the pending invites and their codes. Someone who joined is
+// shown as who they say they are to the baby, not as the inviter put it.
 func (s *Store) Family(ctx context.Context, user, baby string) ([]Invite, string, error) {
 	role, err := s.role(ctx, user, baby)
 	if err != nil {
 		return nil, "", err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id::VARCHAR, IF(accepted_by IS NULL, code, ''), name, relationship, can_edit, created_at
+		SELECT id::VARCHAR, IF(accepted_by IS NULL, code, ''), name,
+			coalesce((SELECT nullif(m.relationship, '') FROM memberships m
+				WHERE m.user_id = family_invites.accepted_by AND m.baby_id = family_invites.baby_id), relationship),
+			can_edit, created_at
 		FROM family_invites WHERE baby_id = ? AND
 			(accepted_by IS NOT NULL OR (? AND created_at > now() - INTERVAL '7 days'))
 			AND accepted_by IS DISTINCT FROM ?

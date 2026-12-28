@@ -2,17 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../auth/firebase_sign_in.dart';
 import '../auth/session_recovery.dart';
 import '../auth/sign_in_flow.dart';
 import '../data/feeding_store.dart';
 import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
-import '../widgets/app_logo.dart';
-import '../widgets/common.dart';
-import '../onboarding/onboarding.dart';
-import 'main_shell.dart';
-import 'onboarding_flow.dart';
+import '../widgets/account_form.dart';
 
 Future<bool> recoverSession(BuildContext context, FeedingStore store, SessionRecovery recovery, {bool returning = false}) async {
   final restored = await Navigator.of(context).push<bool>(
@@ -21,12 +18,14 @@ Future<bool> recoverSession(BuildContext context, FeedingStore store, SessionRec
   return restored == true && recovery.matches(store) && !store.needsSignIn;
 }
 
-/// Sign up or log in. Google sign-in creates the account the first time.
+/// Signs the same parent back in after their session expired.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.store, this.recovery, this.returning = false});
+  const LoginScreen({super.key, required this.store, required this.recovery, this.returning = false});
 
   final FeedingStore store;
-  final SessionRecovery? recovery;
+  final SessionRecovery recovery;
+
+  /// Google's page just sent them back here.
   final bool returning;
 
   @override
@@ -35,7 +34,8 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   late Future<FirebaseAuthStatus> _status;
-  late final StreamSubscription<void> _arrivals;
+  late final _email = TextEditingController(text: widget.store.userEmail);
+  final _password = TextEditingController();
   String? _error;
   bool _signingIn = false;
 
@@ -44,13 +44,13 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _arrivals = inviteArrivals.listen((_) => setState(() {}));
     _status = _load();
   }
 
   @override
   void dispose() {
-    _arrivals.cancel();
+    _email.dispose();
+    _password.dispose();
     super.dispose();
   }
 
@@ -60,37 +60,12 @@ class _LoginScreenState extends State<LoginScreen> {
       throw ApiException('The server is not configured in this build.');
     }
     final status = await api.firebaseStatus();
-    if (mounted && status.configured && (widget.recovery == null || widget.returning)) {
-      unawaited(_finishRedirect(status));
+    if (mounted && status.configured && widget.returning) {
+      // A home-screen app signs in with a full-page redirect, so Google's answer
+      // arrives here when the app loads again.
+      unawaited(_signIn(() => completeRedirectSignIn(store, status, recovery: widget.recovery), _googleFailed));
     }
     return status;
-  }
-
-  /// A home-screen app signs in with a full-page redirect, so Google's answer
-  /// arrives here when the app loads again.
-  Future<void> _finishRedirect(FirebaseAuthStatus status) async {
-    setState(() => _signingIn = true);
-    try {
-      if (await completeRedirectSignIn(store, status, recovery: widget.recovery)) _openLog();
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Google sign-in did not finish. Please try again.');
-    } finally {
-      if (mounted) setState(() => _signingIn = false);
-    }
-  }
-
-  void _openLog() {
-    if (!mounted) return;
-    if (widget.recovery != null) {
-      Navigator.pop(context, true);
-      return;
-    }
-    final home = needsOnboarding(store)
-        ? OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2)
-        : MainShell(store: store);
-    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => home));
   }
 
   void _reload() {
@@ -100,131 +75,113 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Future<void> _signIn(FirebaseAuthStatus status) async {
+  static const _googleFailed = 'Google sign-in did not finish. Please try again.';
+
+  /// [attempt] answers false when there is no sign-in to finish here.
+  Future<void> _signIn(Future<bool> Function() attempt, String failed) async {
     if (_signingIn) return;
     setState(() {
       _signingIn = true;
       _error = null;
     });
-    final recovery = widget.recovery;
-    final redirect = recovery != null && displayMode() == 'standalone';
     try {
-      if (redirect) {
-        saveRecovery(recovery.encode());
-        saveGoogleReturn('login');
-      }
-      // False means the page is on its way to Google; it signs in on return.
-      if (!await signInWithGoogle(store, status, recovery: recovery)) return;
-      _openLog();
+      if (await attempt() && mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
-      if (redirect) {
-        takeRecovery();
-        saveGoogleReturn(null);
-      }
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (redirect) {
-        takeRecovery();
-        saveGoogleReturn(null);
-      }
-      if (mounted) setState(() => _error = 'Google sign-in did not finish. Please try again.');
+      if (mounted) setState(() => _error = failed);
     } finally {
       if (mounted) setState(() => _signingIn = false);
     }
   }
 
+  Future<void> _withGoogle(FirebaseAuthStatus status) => _signIn(() async {
+        final redirect = displayMode() == 'standalone';
+        try {
+          if (redirect) {
+            saveRecovery(widget.recovery.encode());
+            saveGoogleReturn('login');
+          }
+          // False means the page is on its way to Google; it signs in on return.
+          return await signInWithGoogle(store, status, recovery: widget.recovery);
+        } catch (_) {
+          if (redirect) {
+            takeRecovery();
+            saveGoogleReturn(null);
+          }
+          rethrow;
+        }
+      }, _googleFailed);
+
+  Future<void> _withPassword(FirebaseAuthStatus status) async {
+    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _error = 'Enter your email and password.');
+      return;
+    }
+    await _signIn(() async {
+      final idToken = await signInWithEmailPassword(webConfig(store, status), _email.text, _password.text);
+      await startSession(store, idToken, recovery: widget.recovery);
+      return true;
+    }, 'Sign in did not work. Check your details and try again.');
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(data: accountTheme(Theme.of(context).brightness), child: Builder(builder: _page));
+
+  Widget _page(BuildContext context) {
     final c = context.colors;
-    final joining = widget.recovery == null && pendingInvite != null;
     return Scaffold(
       backgroundColor: c.bg,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Center(child: BabyAvatar(size: 104)),
-                const SizedBox(height: 20),
-                Text(
-                  joining ? 'You’re invited to track a baby' : widget.recovery == null ? 'Welcome to ${AppLogo.name}' : 'Sign in again',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineMedium,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Welcome back', style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 6),
+              Text(
+                'Your session expired. Sign in as ${store.userEmail} to resume syncing. Your entries are still on this device.',
+                style: TextStyle(color: c.muted, height: 1.35),
+              ),
+              if (widget.recovery.draft != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Your invite will be retried after sign-in.', style: TextStyle(color: c.muted, height: 1.35)),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  joining
-                      ? 'Sign in with your own account, then tap Join to open the shared baby log.'
-                      : widget.recovery == null
-                          ? 'Sign up or log in to keep everything you log safe in your account, on any phone.'
-                          : 'Your session expired. Continue as ${store.userEmail} to resume syncing. Your entries are still on this device.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: c.muted, fontSize: 16, height: 1.4),
-                ),
-                const SizedBox(height: 32),
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: c.card,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: FutureBuilder<FirebaseAuthStatus>(
-                    future: _status,
-                    builder: (context, snap) {
-                      if (snap.connectionState != ConnectionState.done) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Center(child: CircularProgressIndicator(color: c.primary)),
-                        );
-                      }
-                      if (snap.hasError) {
-                        return _Message(
-                          text: snap.error is ApiException
-                              ? (snap.error! as ApiException).message
-                              : 'Sign-in could not be checked.',
-                          onRetry: _reload,
-                        );
-                      }
-                      final status = snap.data!;
-                      if (!status.configured) {
-                        return const _Message(
-                          text: 'Sign-in is not set up on this server yet. Please check back soon.',
-                        );
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: _signingIn ? null : () => _signIn(status),
-                            icon: _signingIn
-                                ? SizedBox.square(
-                                    dimension: 20,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: c.onPrimary),
-                                  )
-                                : const Icon(Icons.login_rounded),
-                            label: const Text('Continue with Google'),
-                          ),
-                          const SizedBox(height: 12),
-                          if (widget.recovery == null)
-                            Text('New here? This creates your account.', textAlign: TextAlign.center, style: TextStyle(color: c.muted))
-                          else if (widget.recovery!.draft != null)
-                            const Text('Your invite will be retried after sign-in.', textAlign: TextAlign.center),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(_error!, textAlign: TextAlign.center),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                if (widget.recovery != null)
-                  TextButton(onPressed: _signingIn ? null : () => Navigator.pop(context, false), child: const Text('Not now')),
-              ],
-            ),
+              const SizedBox(height: 24),
+              FutureBuilder<FirebaseAuthStatus>(
+                future: _status,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return Center(child: CircularProgressIndicator(color: c.primary));
+                  }
+                  if (snap.hasError) {
+                    return _Message(
+                      text: snap.error is ApiException ? (snap.error! as ApiException).message : 'Sign-in could not be checked.',
+                      onRetry: _reload,
+                    );
+                  }
+                  final status = snap.data!;
+                  if (!status.configured) {
+                    return const _Message(text: 'Sign-in is not set up on this server yet. Please check back soon.');
+                  }
+                  final submit = _signingIn ? null : () => _withPassword(status);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AccountFields(email: _email, password: _password, error: _error, onSubmit: submit),
+                      const SizedBox(height: 24),
+                      FilledButton(onPressed: submit, child: Text(_signingIn ? 'Please wait…' : 'Sign in')),
+                      const SizedBox(height: 16),
+                      GoogleOption(label: 'Continue with Google', onPressed: _signingIn ? null : () => _withGoogle(status)),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              TextButton(onPressed: _signingIn ? null : () => Navigator.pop(context, false), child: const Text('Not now')),
+            ],
           ),
         ),
       ),

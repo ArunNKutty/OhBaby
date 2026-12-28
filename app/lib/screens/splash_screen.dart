@@ -47,11 +47,11 @@ class _SplashScreenState extends State<SplashScreen> {
       home = OnboardingFlow(
         store: store,
         kind: resolveOnboardingKind(store, signedIn: false),
-        initialStep: _googleReturn == null ? 0 : 2,
+        initialStep: _googleReturn == null ? 0 : accountStep,
         googleReturn: _googleReturn,
       );
     } else if (needsOnboarding(store)) {
-      home = OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2);
+      home = OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: relationshipStep);
     } else {
       home = MainShell(store: store);
     }

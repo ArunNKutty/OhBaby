@@ -116,8 +116,8 @@ void main() {
     store.performSync = SyncService(store).syncNow;
     await openForm(tester, store);
     expect(store.needsSignIn, isTrue);
-    expect(find.text('Sign in again'), findsOneWidget);
-    expect(find.textContaining('parent@example.com'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.textContaining('Sign in as parent@example.com'), findsOneWidget);
     expect(server.refreshes, 1);
     expect(store.outbox, hasLength(1));
     expect(server.uploads, isEmpty);
@@ -226,11 +226,11 @@ void main() {
     await SyncService(store).syncNow();
     expect(store.needsSignIn, isTrue);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: ProfileScreen(store: store))));
-    await tester.scrollUntilVisible(find.text('Sign in again'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('Sign in'), 300, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     expect(find.text('Log out'), findsNothing);
     expect(find.text('Session expired'), findsOneWidget);
-    await tester.tap(find.text('Sign in again'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
     expect(store.outbox, hasLength(1));

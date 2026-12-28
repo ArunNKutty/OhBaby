@@ -58,10 +58,15 @@ class SyncService {
     await store.setUserProfile(relationship: relationship);
   }
 
-  Future<bool> acceptInvite(String code) async {
-    await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
+  /// [relationship] is who they say they are, in place of what the inviter chose.
+  Future<bool> acceptInvite(String code, {required String relationship}) async {
+    final res = await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});
+    final baby = (jsonDecode(res.body) as Map<String, dynamic>)['id'];
+    // If this fails, opening the invite again is safe and tries it again.
+    await _authed(store.api!, 'PATCH', '/v1/me', body: {'relationship': relationship, 'baby_id': baby});
     // A sync that is running may not know about the new member yet.
     await syncAfterRunning();
+    await store.setUserProfile(relationship: relationship);
     return store.onTeam;
   }
 

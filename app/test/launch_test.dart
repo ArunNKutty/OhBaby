@@ -52,8 +52,8 @@ void main() {
   });
 
   for (final (form, title, button) in [
-    ('login', 'Login to existing account', 'Log in'),
-    ('signup', 'Let\'s get you set up', 'Create account'),
+    ('login', 'Welcome back', 'Sign in'),
+    ('signup', 'Create your account', 'Create account'),
   ]) {
     for (final online in [true, false]) {
       testWidgets('back from Google to $form skips the splash and welcome, ${online ? 'online' : 'offline'}', (tester) async {

@@ -25,6 +25,17 @@ import 'package:http/testing.dart';
 
 import 'helpers.dart';
 
+/// Answers "Who are you to the baby?" on the way into a family.
+Future<void> joinAs(WidgetTester tester, String role) async {
+  await tester.tap(find.text('Join'));
+  await tester.pumpAndSettle();
+  expect(find.text('Who are you to the baby?'), findsOneWidget);
+  await tester.tap(find.text(role));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Join'));
+  await tester.pumpAndSettle();
+}
+
 const code = 'AbC-0123456789_xyzABCD';
 const invite = {
   'id': 'invite-1',
@@ -120,9 +131,6 @@ void main() {
     final requests = <String>[];
     store.api = familyServer(requests, member: () => joined, own: personal);
     captureInvite(Uri.parse(FamilyInvite.fromJson({...invite, 'can_edit': true}).link));
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: LoginScreen(store: store)));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('You’re invited'), findsOneWidget);
     captureInvite(Uri.parse('https://example.org/'));
     await store.rememberSession(accessToken: 'partner', refreshToken: 'refresh', userId: 'partner', email: 'partner@example.org');
     await tester.pumpWidget(MaterialApp(key: UniqueKey(), theme: buildTheme(Brightness.light), home: MainShell(store: store)));
@@ -130,8 +138,7 @@ void main() {
     expect(find.textContaining('partner@example.org'), findsOneWidget);
     expect(find.textContaining('the family’s log'), findsOneWidget);
     joined = true;
-    await tester.tap(find.text('Join'));
-    await tester.pumpAndSettle();
+    await joinAs(tester, 'Nanny');
 
     // The same log as the family: its name, its entries and its appointments.
     expect(pendingInvite, isNull);
@@ -188,8 +195,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(claims, 0);
     await strippedLink();
-    await tester.tap(find.text('Join'));
-    await tester.pumpAndSettle();
+    await joinAs(tester, 'Nanny');
     expect(claims, 1);
     expect(find.text('Bea'), findsOneWidget);
     expect(find.textContaining('View only'), findsOneWidget);
@@ -209,8 +215,7 @@ void main() {
     Navigator.pop(tester.element(find.byType(LoginScreen)), true);
     await tester.pumpAndSettle();
     joined = true;
-    await tester.tap(find.text('Join'));
-    await tester.pumpAndSettle();
+    await joinAs(tester, 'Nanny');
     expect(find.text('Bea'), findsOneWidget);
     expect(find.textContaining('shared log'), findsNothing);
     expect(find.byTooltip('Add an entry'), findsOneWidget);
@@ -277,9 +282,8 @@ void main() {
     captureInvite(Uri.parse(FamilyInvite.fromJson(invite).link));
     await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Join'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sign in again'), findsOneWidget);
+    await joinAs(tester, 'Nanny');
+    expect(find.text('Welcome back'), findsOneWidget);
     expect(pendingInvite, code);
     await store.rememberSession(accessToken: 'renewed', refreshToken: 'next', userId: 'user-1', email: 'parent@example.com');
     Navigator.pop(tester.element(find.byType(LoginScreen)), true);
@@ -643,8 +647,7 @@ void main() {
     await tester.tap(find.text('Got an invite? Join a family'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), FamilyInvite.fromJson(invite).link);
-    await tester.tap(find.text('Join'));
-    await tester.pumpAndSettle();
+    await joinAs(tester, 'Nanny');
     expect(find.textContaining('appears as soon as you are online'), findsOneWidget);
     expect(store.onTeam, isFalse);
     expect(store.babyId, isNot('owners-baby'));
@@ -662,8 +665,7 @@ void main() {
     await tester.tap(find.text('Got an invite? Join a family'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), code);
-    await tester.tap(find.text('Join'));
-    await tester.pumpAndSettle();
+    await joinAs(tester, 'Nanny');
     expect(find.textContaining('already have a family'), findsOneWidget);
   });
 

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../auth/firebase_sign_in.dart';
 import '../auth/sign_in_flow.dart';
 import '../data/feeding_store.dart';
+import '../models/entry.dart';
 import '../models/family.dart';
 import '../models/trends.dart';
 import '../onboarding/onboarding.dart';
@@ -13,8 +14,10 @@ import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
+import '../widgets/account_form.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
+import '../widgets/relationship_picker.dart';
 import 'main_shell.dart';
 
 /// Multi-step onboarding for new accounts, invite links, and signed-in parents.
@@ -41,17 +44,20 @@ class OnboardingFlow extends StatefulWidget {
 class _OnboardingFlowState extends State<OnboardingFlow> {
   late int _step = widget.initialStep.clamp(0, onboardingStepCount(widget.kind) - 1);
   late final _parentName = TextEditingController(text: _initialName());
-  late final _babyName = TextEditingController();
-  late final _email = TextEditingController();
-  late final _password = TextEditingController();
-  String? _relationship;
+  final _babyName = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  late String? _relationship = store.membershipRelationship.isEmpty ? null : store.membershipRelationship;
   DateTime? _birthDate;
-  bool _obscurePassword = true;
   late bool _busy = widget.googleReturn != null;
   String? _error;
   bool _awaitingEmailVerification = false;
-  late bool _credentialSignInMode = widget.googleReturn == 'login';
-  late bool _signedInOnSetup;
+
+  /// The account step shows "Welcome back" instead of "Create your account".
+  late bool _signIn = widget.googleReturn == 'login';
+
+  /// Where the back arrow on "Welcome back" leads.
+  int _beforeSignIn = 0;
   late Future<FirebaseAuthStatus> _firebase;
 
   FeedingStore get store => widget.store;
@@ -66,17 +72,15 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   @override
   void initState() {
     super.initState();
-    _signedInOnSetup = store.signedIn;
     _firebase = _loadFirebase();
-    if (_signedInOnSetup && widget.kind == OnboardingKind.returningUser) {
-      _step = 2;
-    }
     unawaited(_finishGoogleRedirectIfNeeded());
   }
 
   Future<FirebaseAuthStatus> _loadFirebase() =>
       store.api?.firebaseStatus() ??
       Future.value(const FirebaseAuthStatus(configured: false, missing: [], setup: []));
+
+  Future<FirebaseWebConfig> _web() async => webConfig(store, await _status());
 
   /// Asks again only after a failure: browsers block a popup that opens late.
   Future<FirebaseAuthStatus> _status() async {
@@ -92,30 +96,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     try {
       status = await _firebase;
     } catch (_) {
-      _stopWaitingForGoogle('Google sign-in did not finish. Please try again.');
+      _stopWaitingForGoogle(_googleFailed);
       return;
     }
     if (!status.configured || status.web == null || store.signedIn || displayMode() != 'standalone') {
       _stopWaitingForGoogle();
       return;
     }
-    if (!mounted) return;
-    setState(() => _busy = true);
-    try {
-      if (await completeRedirectSignIn(store, status)) {
-        if (_parentName.text.trim().isNotEmpty && _relationship != null) {
-          await _afterGoogleSignIn();
-        } else {
-          await _openHomeAfterAuth();
-        }
-      }
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Google sign-in did not finish. Please try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await _run(() async {
+      if (await completeRedirectSignIn(store, status)) await _openHomeAfterAuth();
+    }, _googleFailed);
   }
 
   void _stopWaitingForGoogle([String? error]) {
@@ -135,225 +125,126 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     super.dispose();
   }
 
-  int get _maxStep => onboardingStepCount(widget.kind) - 1;
+  static const _googleFailed = 'Google sign-in did not finish. Please try again.';
 
-  // A parent already signed in (the sync then failed) never gets "Create account";
-  // the log in form stays, so they can retry.
-  bool get _showCredentials =>
-      !_signedInOnSetup && (_credentialSignInMode || !store.signedIn) && widget.kind != OnboardingKind.returningUser;
+  /// Once the account exists there is no going back to creating one.
+  bool get _canGoBack => _step > 0 && _step != relationshipStep;
+
+  void _goTo(int step, {bool signIn = false}) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      if (signIn) _beforeSignIn = _step;
+      _signIn = signIn;
+      _step = step == accountStep && store.signedIn && !signIn ? relationshipStep : step;
+      _error = null;
+    });
+  }
 
   void _back() {
-    if (_step == 0) return;
-    if (_step == 2 && _credentialSignInMode) {
+    if (_awaitingEmailVerification) {
       setState(() {
-        _credentialSignInMode = false;
+        _awaitingEmailVerification = false;
         _error = null;
       });
-      return;
-    }
-    setState(() => _step -= 1);
-  }
-
-  void _skipIntro() => setState(() => _step = 2);
-
-  Future<void> _finish() async {
-    if (widget.kind == OnboardingKind.inviteNewUser) {
-      await _completeInviteJoin();
-    } else if (_step < _maxStep) {
-      setState(() => _step += 1);
     } else {
-      await _completeWithBaby();
+      _goTo(_signIn ? _beforeSignIn : _step - 1);
     }
   }
 
-  Future<void> _completeInviteJoin() async {
+  void _fail(String message) => setState(() => _error = message);
+
+  /// Runs one server action: busy meanwhile, and [failed] if it breaks without
+  /// a message of its own.
+  Future<void> _run(Future<void> Function() action, String failed) async {
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
     });
+    String? error;
     try {
-      final sync = SyncService(store);
-      await sync.saveDisplayName(_parentName.text.trim());
-      final code = inviteCode(pendingInvite ?? takeInvite() ?? '');
-      if (code != null) {
-        await sync.acceptInvite(code);
-        takeInvite();
-      }
-      if (_relationship != null) {
-        await sync.saveMembershipRelationship(_relationship!);
-      }
-      await store.markOnboardingComplete();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
+      await action();
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      error = e.message;
     } catch (_) {
-      setState(() => _error = 'Something went wrong. Please try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      error = failed;
     }
-  }
-
-  Future<void> _completeWithBaby({bool optionalBaby = false}) async {
-    if (!store.signedIn) {
-      setState(() => _error = 'Verify your email and finish account setup before adding a baby.');
-      return;
-    }
-    final babyName = _babyName.text.trim();
-    if (!optionalBaby && babyName.isEmpty) {
-      setState(() => _error = 'Enter a name.');
-      return;
-    }
+    if (!mounted) return;
     setState(() {
-      _busy = true;
-      _error = null;
+      _busy = false;
+      _error = error;
+      // Signed in, but the next part failed: never offer to create the account
+      // again. "Welcome back" stays, as signing in again retries.
+      if (error != null && _step == accountStep && store.signedIn && !_signIn) _step = relationshipStep;
     });
-    try {
-      final sync = SyncService(store);
-      if (babyName.isNotEmpty) await store.setBabyName(babyName);
-      if (_birthDate != null) await store.setBirthDate(_birthDate!);
-      if (_relationship != null) await store.setUserProfile(relationship: _relationship);
-      await sync.saveDisplayName(_parentName.text.trim());
-      await store.performSync?.call();
-      await sync.saveMembershipRelationship(_relationship ?? 'Parent');
-      await store.markOnboardingComplete();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Something went wrong. Please try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
-  Future<void> _submitSetup() async {
+  void _openHome() {
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
+  }
+
+  /// Keeps the name an existing account already has.
+  Future<void> _saveName() async {
     final name = _parentName.text.trim();
-    if (name.isEmpty || _relationship == null) {
-      setState(() => _error = 'Enter your name and how you are related to the baby.');
-      return;
-    }
-    if (_showCredentials) {
-      if (_email.text.trim().isEmpty || _password.text.length < 8) {
-        setState(() => _error = 'Enter a valid email and a password of at least 8 characters.');
-        return;
-      }
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final status = await _status();
-      if (!status.configured || status.web == null) {
-        throw ApiException('Sign-in is not set up on this server yet.');
-      }
-      if (_showCredentials) {
-        await signUpWithEmailPassword(status.web!, _email.text, _password.text);
-        setState(() {
-          _awaitingEmailVerification = true;
-          _busy = false;
-        });
-        return;
-      }
-      await SyncService(store).saveDisplayName(_parentName.text.trim());
-      if (_relationship != null) await store.setUserProfile(relationship: _relationship);
-      if (showsBabyStep(widget.kind)) {
-        await _openHomeAfterAuth();
-        return;
-      }
-      await _completeInviteJoin();
-    } on ApiException catch (e) {
-      if (e.message.contains('Verify your email')) {
-        setState(() => _awaitingEmailVerification = true);
-      }
-      setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Could not create your account. Please try again.');
-    } finally {
-      if (mounted && _busy) setState(() => _busy = false);
-    }
+    if (store.userDisplayName.isEmpty && name.isNotEmpty) await SyncService(store).saveDisplayName(name);
   }
 
-  Future<void> _continueAfterEmailVerification() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final status = await _status();
-      if (!status.configured || status.web == null) {
-        throw ApiException('Sign-in is not set up on this server yet.');
-      }
-      final idToken = await firebaseIdTokenWhenVerified(status.web!);
-      await startSession(store, idToken);
-      _signedInOnSetup = true;
-      await SyncService(store).saveDisplayName(_parentName.text.trim());
-      if (_relationship != null) await store.setUserProfile(relationship: _relationship);
-      setState(() => _awaitingEmailVerification = false);
-      if (showsBabyStep(widget.kind)) {
-        await _openHomeAfterAuth();
-      } else {
-        await _completeInviteJoin();
-      }
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Could not confirm your email yet. Try again in a moment.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<void> _createAccount() async {
+    if (_parentName.text.trim().isEmpty) return _fail('Enter your name.');
+    if (_email.text.trim().isEmpty || _password.text.length < 8) {
+      return _fail('Enter a valid email and a password of at least 8 characters.');
     }
+    await _run(() async {
+      await signUpWithEmailPassword(await _web(), _email.text, _password.text);
+      _awaitingEmailVerification = true;
+    }, 'Could not create your account. Please try again.');
   }
+
+  Future<void> _signInExisting() async {
+    if (_email.text.trim().isEmpty || _password.text.isEmpty) return _fail('Enter your email and password.');
+    await _run(() async {
+      try {
+        final idToken = await signInWithEmailPassword(await _web(), _email.text, _password.text);
+        await startSession(store, idToken);
+      } on ApiException catch (e) {
+        if (e.message.contains('Verify your email')) _awaitingEmailVerification = true;
+        rethrow;
+      }
+      await _openHomeAfterAuth();
+    }, 'Sign in did not work. Check your details and try again.');
+  }
+
+  Future<void> _continueWithGoogle() => _run(() async {
+        final status = await _status();
+        if (displayMode() == 'standalone') saveGoogleReturn(_signIn ? 'login' : 'signup');
+        try {
+          // False means the page is on its way to Google; it signs in on return.
+          if (!await signInWithGoogle(store, status)) return;
+        } catch (_) {
+          saveGoogleReturn(null);
+          rethrow;
+        }
+        await _openHomeAfterAuth();
+      }, _googleFailed);
+
+  Future<void> _continueAfterEmailVerification() => _run(() async {
+        final idToken = await firebaseIdTokenWhenVerified(await _web());
+        await startSession(store, idToken);
+        _awaitingEmailVerification = false;
+        await _openHomeAfterAuth();
+      }, 'Could not confirm your email yet. Try again in a moment.');
 
   Future<void> _resendVerification() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final status = await _status();
-      if (!status.configured || status.web == null) {
-        throw ApiException('Sign-in is not set up on this server yet.');
-      }
-      await resendEmailVerification(status.web!);
-      setState(() => _error = 'We sent another verification email.');
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Could not resend the email. Try again later.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    await _run(() async => resendEmailVerification(await _web()), 'Could not resend the email. Try again later.');
+    if (mounted && _error == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('We sent another verification email.')));
     }
   }
 
-  Future<void> _afterGoogleSignIn() async {
-    _signedInOnSetup = true;
-    _awaitingEmailVerification = false;
-    try {
-      final profile = await store.api!.fetchProfile(store.accessToken!);
-      final dn = profile['display_name'] as String? ?? '';
-      if (dn.isNotEmpty) _parentName.text = dn;
-    } catch (_) {}
-    if (_parentName.text.trim().isEmpty) {
-      final mail = store.userEmail;
-      if (mail != null && mail.contains('@')) _parentName.text = mail.split('@').first;
-    }
-    final name = _parentName.text.trim();
-    if (name.isNotEmpty) await SyncService(store).saveDisplayName(name);
-    if (_relationship != null) await store.setUserProfile(relationship: _relationship);
-    if (name.isNotEmpty && _relationship != null) {
-      if (showsBabyStep(widget.kind)) {
-        await _openHomeAfterAuth();
-        return;
-      }
-      await _completeInviteJoin();
-    } else {
-      setState(() => _step = 2);
-    }
-  }
-
+  /// Signed in: Today for an account with a baby, else the next setup step.
   Future<void> _openHomeAfterAuth() async {
+    await _saveName();
     await SyncService(store).syncAfterRunning();
     if (!mounted) return;
     // A failed sync looks like an empty account: show the error so they can retry.
@@ -363,205 +254,150 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (!needsOnboarding(store)) {
       if (_relationship != null) await SyncService(store).saveMembershipRelationship(_relationship!);
       if (!store.onboardingComplete) await store.markOnboardingComplete();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => MainShell(store: store)));
-      return;
+      return _openHome();
     }
-    _signedInOnSetup = true;
-    _credentialSignInMode = false;
-    _parentName.text = store.userDisplayName.isNotEmpty ? store.userDisplayName : _initialName();
-    if (widget.kind == OnboardingKind.inviteNewUser) {
-      setState(() => _step = 2);
-      return;
-    }
-    setState(() => _step = showsBabyStep(widget.kind) ? 3 : 2);
+    if (_parentName.text.trim().isEmpty) _parentName.text = _initialName();
+    _goTo(_relationship == null || !showsBabyStep(widget.kind) ? relationshipStep : babyStep);
   }
 
-  Future<void> _continueWithGoogle() async {
-    if (!_credentialSignInMode) {
-      final name = _parentName.text.trim();
-      if (name.isEmpty || _relationship == null) {
-        setState(() => _error = 'Enter your name and how you are related to the baby.');
-        return;
-      }
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final status = await _status();
-      if (!status.configured || status.web == null) {
-        throw ApiException('Sign-in is not set up on this server yet.');
-      }
-      if (displayMode() == 'standalone') saveGoogleReturn(_credentialSignInMode ? 'login' : 'signup');
-      if (!await signInWithGoogle(store, status)) {
-        setState(() => _busy = false);
-        return;
-      }
-      if (_credentialSignInMode) {
-        await _openHomeAfterAuth();
-      } else {
-        await _afterGoogleSignIn();
-      }
-    } on ApiException catch (e) {
-      saveGoogleReturn(null);
-      setState(() => _error = e.message);
-    } catch (_) {
-      saveGoogleReturn(null);
-      setState(() => _error = 'Google sign-in did not finish. Please try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _signInExisting() async {
-    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Enter your email and password.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final status = await _status();
-      if (!status.configured || status.web == null) {
-        throw ApiException('Sign-in is not set up on this server yet.');
-      }
-      final idToken = await signInWithEmailPassword(status.web!, _email.text, _password.text);
-      await startSession(store, idToken);
-      final profile = await store.api!.fetchProfile(store.accessToken!);
-      await store.setUserProfile(displayName: profile['display_name'] as String? ?? '');
-      _awaitingEmailVerification = false;
+  Future<void> _submitRelationship() async {
+    if (store.userDisplayName.isEmpty && _parentName.text.trim().isEmpty) return _fail('Enter your name.');
+    if (_relationship == null) return _fail('Choose who you are to the baby.');
+    await _run(() async {
+      if (!showsBabyStep(widget.kind)) return _completeInviteJoin();
+      await store.setUserProfile(relationship: _relationship);
       await _openHomeAfterAuth();
-    } on ApiException catch (e) {
-      if (e.message.contains('Verify your email')) {
-        setState(() => _awaitingEmailVerification = true);
-      }
-      setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Sign in did not work. Check your details and try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    }, 'Something went wrong. Please try again.');
+  }
+
+  Future<void> _completeInviteJoin() async {
+    final sync = SyncService(store);
+    await _saveName();
+    final code = inviteCode(pendingInvite ?? '');
+    if (code != null) {
+      await sync.acceptInvite(code, relationship: _relationship!);
+      takeInvite();
+    } else {
+      await sync.saveMembershipRelationship(_relationship!);
     }
+    await store.markOnboardingComplete();
+    _openHome();
+  }
+
+  Future<void> _completeWithBaby({bool optionalBaby = false}) async {
+    final babyName = _babyName.text.trim();
+    if (!optionalBaby && babyName.isEmpty) return _fail('Enter a name.');
+    await _run(() async {
+      if (babyName.isNotEmpty) await store.setBabyName(babyName);
+      if (_birthDate != null) await store.setBirthDate(_birthDate!);
+      await store.performSync?.call();
+      await SyncService(store).saveMembershipRelationship(_relationship ?? 'Parent');
+      await store.markOnboardingComplete();
+      _openHome();
+    }, 'Something went wrong. Please try again.');
+  }
+
+  Future<void> _pickBirthDate() async {
+    final now = store.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _birthDate ?? now,
+      firstDate: DateTime(now.year - 6),
+      lastDate: now,
+      helpText: 'Date of birth',
+    );
+    if (picked != null) setState(() => _birthDate = picked);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final text = Theme.of(context).textTheme;
+  Widget build(BuildContext context) => Theme(data: accountTheme(Theme.of(context).brightness), child: Builder(builder: _page));
+
+  Widget _page(BuildContext context) {
+    final onAccount = _step == accountStep;
+    final verifying = onAccount && _awaitingEmailVerification;
+    final signingIn = onAccount && _signIn && !verifying;
+    final google = _busy ? null : _continueWithGoogle;
+    final (String label, VoidCallback action) = switch (_step) {
+      0 => ('Get started', () => _goTo(1)),
+      1 => ('Continue', () => _goTo(accountStep)),
+      accountStep when verifying => ('I\'ve verified my email', _continueAfterEmailVerification),
+      accountStep when signingIn => ('Sign in', _signInExisting),
+      accountStep => ('Create account', _createAccount),
+      relationshipStep => ('Continue', _submitRelationship),
+      _ => ('Let\'s begin', _completeWithBaby),
+    };
+    final button = FilledButton(onPressed: _busy ? null : action, child: Text(_busy ? 'Please wait…' : label));
+    final content = switch (_step) {
+      0 => const _WelcomeStep(),
+      1 => const _DayNightStep(),
+      accountStep when verifying =>
+        _VerifyEmailStep(email: _email.text.trim(), error: _error, onResend: _busy ? null : _resendVerification),
+      accountStep => _AccountStep(
+          name: signingIn ? null : _parentName,
+          email: _email,
+          password: _password,
+          error: _error,
+          onSubmit: _busy ? null : action,
+          onGoogle: google,
+          // On "Welcome back" the button belongs above the Google one.
+          button: signingIn ? button : null,
+          onSwitch: _busy ? null : () => _goTo(accountStep, signIn: !signingIn),
+        ),
+      relationshipStep => _RelationshipStep(
+          name: store.userDisplayName.isEmpty ? _parentName : null,
+          joining: !showsBabyStep(widget.kind),
+          relationship: _relationship,
+          onRelationship: (r) => setState(() {
+            _relationship = r;
+            _error = null;
+          }),
+          error: _error,
+        ),
+      _ => _BabyStep(name: _babyName, birthDate: _birthDate, onPickDate: _pickBirthDate, error: _error),
+    };
     return Scaffold(
-      backgroundColor: c.bg,
+      backgroundColor: context.colors.bg,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
               child: Row(
                 children: [
-                  if (_step > 0)
-                    IconButton(onPressed: _busy ? null : _back, icon: const Icon(Icons.arrow_back_rounded))
+                  SizedBox(
+                    width: 64,
+                    child: _canGoBack
+                        ? IconButton(tooltip: 'Back', onPressed: _busy ? null : _back, icon: const Icon(Icons.arrow_back_rounded))
+                        : null,
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: signingIn ? null : _Dots(active: _step, count: onboardingStepCount(widget.kind)),
+                    ),
+                  ),
+                  if (_step < accountStep && !store.signedIn)
+                    TextButton(onPressed: () => _goTo(accountStep), child: const Text('Skip'))
                   else
-                    const SizedBox(width: 48),
-                  Expanded(child: Center(child: _Dots(active: _step, count: onboardingStepCount(widget.kind)))),
-                  if (_step < 2 && !store.signedIn)
-                    TextButton(onPressed: _busy ? null : _skipIntro, child: const Text('Skip'))
-                  else
-                    const SizedBox(width: 48),
+                    const SizedBox(width: 64),
                 ],
               ),
             ),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                child: switch (_step) {
-                  0 => _WelcomeStep(text: text),
-                  1 => _DayNightStep(text: text),
-                  2 => _awaitingEmailVerification
-                      ? _VerifyEmailStep(email: _email.text.trim(), text: text, onResend: _resendVerification)
-                      : _SetupStep(
-                          name: _parentName,
-                          email: _email,
-                          password: _password,
-                          relationship: _relationship,
-                          onRelationship: (r) => setState(() => _relationship = r),
-                          showCredentials: _showCredentials,
-                          signInMode: _credentialSignInMode,
-                          onEnterSignInMode: () => setState(() {
-                            _credentialSignInMode = true;
-                            _error = null;
-                          }),
-                          onEnterSignUpMode: () => setState(() {
-                            _credentialSignInMode = false;
-                            _error = null;
-                          }),
-                          obscurePassword: _obscurePassword,
-                          onTogglePassword: () => setState(() => _obscurePassword = !_obscurePassword),
-                          onGoogle: _continueWithGoogle,
-                          googleBusy: _busy,
-                          text: text,
-                        ),
-                  _ => _BabyStep(
-                      name: _babyName,
-                      birthDate: _birthDate,
-                      onPickDate: () async {
-                        final now = store.now();
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: _birthDate ?? now,
-                          firstDate: DateTime(now.year - 6),
-                          lastDate: now,
-                          helpText: 'Date of birth',
-                        );
-                        if (picked != null) setState(() => _birthDate = picked);
-                      },
-                      onSkipLater: () => _completeWithBaby(optionalBaby: true),
-                      text: text,
-                    ),
-                },
+                key: ValueKey((_step, signingIn, verifying)),
+                padding: _step == 0 ? const EdgeInsets.fromLTRB(28, 24, 28, 24) : const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                child: content,
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: c.muted)),
+            if (!signingIn) Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 4), child: button),
+            if (_step == 0 && !store.signedIn)
+              TextButton(onPressed: () => _goTo(accountStep, signIn: true), child: const Text('I already have an account')),
+            if (_step == babyStep)
+              TextButton(
+                onPressed: _busy ? null : () => _completeWithBaby(optionalBaby: true),
+                child: const Text('I\'ll add these later'),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: FilledButton(
-                onPressed: _busy
-                    ? null
-                    : () {
-                        if (_step == 0 || _step == 1) {
-                          setState(() => _step += 1);
-                        } else if (_step == 2) {
-                          if (_awaitingEmailVerification) {
-                            _continueAfterEmailVerification();
-                          } else if (_showCredentials && _credentialSignInMode) {
-                            _signInExisting();
-                          } else {
-                            _submitSetup();
-                          }
-                        } else if (_step == 3) {
-                          _finish();
-                        }
-                      },
-                child: Text(_busy
-                    ? 'Please wait…'
-                    : _step == 0
-                        ? 'Get started'
-                        : _step == 2
-                            ? (_awaitingEmailVerification
-                                ? 'I\'ve verified my email'
-                                : (_showCredentials && _credentialSignInMode
-                                    ? 'Log in'
-                                    : (_showCredentials ? 'Create account' : 'Continue')))
-                            : _step == 3
-                                ? 'Let\'s begin'
-                                : 'Continue'),
-              ),
-            ),
+            SizedBox(height: _step == 0 || _step == babyStep ? 8 : 12),
           ],
         ),
       ),
@@ -578,58 +414,78 @@ class _Dots extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < count; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: i == active ? 22 : 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: i == active ? c.primary : c.divider,
-              borderRadius: BorderRadius.circular(8),
+    return Semantics(
+      label: 'Step ${active + 1} of $count',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < count; i++)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: i == active ? 22 : 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: i == active ? c.primary : c.divider,
+                borderRadius: BorderRadius.circular(4),
+              ),
             ),
-          ),
         ],
+      ),
+    );
+  }
+}
+
+/// A step's title and the line under it.
+class _Heading extends StatelessWidget {
+  const _Heading(this.title, this.line);
+
+  final String title;
+  final String line;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 6),
+        Text(line, style: TextStyle(color: context.colors.muted, height: 1.35)),
+        const SizedBox(height: 20),
       ],
     );
   }
 }
 
 class _WelcomeStep extends StatelessWidget {
-  const _WelcomeStep({required this.text});
-
-  final TextTheme text;
+  const _WelcomeStep();
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return Column(
       children: [
-        const SizedBox(height: 12),
-        const BabyAvatar(size: 164),
-        const SizedBox(height: 24),
-        Text('Welcome to ${AppLogo.name}', textAlign: TextAlign.center, style: text.headlineMedium),
-        const SizedBox(height: 12),
+        const BabyAvatar(size: 148),
+        const SizedBox(height: 32),
+        Text('Welcome to\n${AppLogo.name}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 14),
         Text(
           'The early days go by in a blur. We\'ll keep track of the feeds, naps and diaper changes, '
           'so you can spend less time remembering and more time with your little one.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: c.muted, height: 1.45, fontSize: 16),
+          style: TextStyle(color: c.muted, height: 1.4, fontSize: 16),
         ),
-        const SizedBox(height: 24),
-        Wrap(
+        const SizedBox(height: 28),
+        const Wrap(
           alignment: WrapAlignment.center,
           spacing: 8,
           runSpacing: 8,
-          children: const [
-            _FeaturePill('Feeds', Icons.favorite_border_rounded, TintKind.feed),
-            _FeaturePill('Pumping', Icons.water_drop_rounded, TintKind.pump),
-            _FeaturePill('Diapers', Icons.baby_changing_station_rounded, TintKind.diaper),
-            _FeaturePill('Sleep', Icons.bedtime_rounded, TintKind.routine),
-            _FeaturePill('Growth', Icons.straighten_rounded, TintKind.measurement),
+          children: [
+            _FeaturePill('Feeds', EntryType.breast),
+            _FeaturePill('Pumping', EntryType.pump),
+            _FeaturePill('Diapers', EntryType.diaper),
+            _FeaturePill('Sleep', EntryType.routine),
+            _FeaturePill('Growth', EntryType.other, icon: Icons.straighten_rounded, kind: OtherKind.measurement),
           ],
         ),
       ],
@@ -638,23 +494,25 @@ class _WelcomeStep extends StatelessWidget {
 }
 
 class _FeaturePill extends StatelessWidget {
-  const _FeaturePill(this.label, this.icon, this.tint);
+  const _FeaturePill(this.label, this.type, {this.icon, this.kind = OtherKind.other});
 
   final String label;
-  final IconData icon;
-  final TintKind tint;
+  final EntryType type;
+  final IconData? icon;
+  final OtherKind kind;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+      padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(40), boxShadow: softShadow),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(radius: 14, backgroundColor: AppColors.light.tint(tint).bg, child: Icon(icon, size: 16)),
+          TypeIcon(type, size: 28, icon: icon, kind: kind),
           const SizedBox(width: 8),
-          Text(label),
+          Text(label, style: TextStyle(color: c.ink, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -662,59 +520,63 @@ class _FeaturePill extends StatelessWidget {
 }
 
 class _DayNightStep extends StatelessWidget {
-  const _DayNightStep({required this.text});
+  const _DayNightStep();
 
-  final TextTheme text;
+  static const _cards = [
+    _FeatureCard('One-tap logging', Icons.touch_app_rounded, TintKind.feed),
+    _FeatureCard('Your day at a glance', Icons.view_timeline_rounded, TintKind.pump, light: Color(0xFFD6E2E9)),
+    _FeatureCard('Rhythms and trends', Icons.insights_rounded, TintKind.routine),
+    _FeatureCard('Check-up reminders', Icons.calendar_month_rounded, TintKind.diaper, light: Color(0xFFDBE7E4)),
+    _FeatureCard('Health passport', Icons.health_and_safety_rounded, TintKind.medicine),
+    _FeatureCard('Share with family', Icons.group_add_rounded, TintKind.measurement),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('We\'ve got you, day and night', style: text.headlineMedium),
-        const SizedBox(height: 8),
-        Text('Everything in one place, even at 3am.', style: TextStyle(color: c.muted, fontSize: 16)),
-        const SizedBox(height: 20),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.1,
-          children: const [
-            _FeatureCard('One-tap logging', Icons.touch_app_rounded, TintKind.feed),
-            _FeatureCard('Your day at a glance', Icons.view_day_rounded, TintKind.pump),
-            _FeatureCard('Rhythms and trends', Icons.show_chart_rounded, TintKind.routine),
-            _FeatureCard('Check-up reminders', Icons.event_rounded, TintKind.diaper),
-            _FeatureCard('Health passport', Icons.verified_user_rounded, TintKind.medicine),
-            _FeatureCard('Share with family', Icons.group_add_rounded, TintKind.measurement),
-          ],
-        ),
+        const _Heading('We\'ve got you, day and night', 'Everything in one place, even at 3am.'),
+        // Rows rather than a grid, so a tile grows with large text.
+        for (var i = 0; i < _cards.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: 12),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [Expanded(child: _cards[i]), const SizedBox(width: 12), Expanded(child: _cards[i + 1])],
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
 class _FeatureCard extends StatelessWidget {
-  const _FeatureCard(this.title, this.icon, this.tint);
+  const _FeatureCard(this.title, this.icon, this.tint, {this.light});
 
   final String title;
   final IconData icon;
   final TintKind tint;
 
+  /// In the light theme, where the design's tile is paler than [tint].
+  final Color? light;
+
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
+      constraints: const BoxConstraints(minHeight: 143),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: AppColors.light.tint(tint).bg, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: dark ? c.tint(tint).bg : light ?? c.tint(tint).bg, borderRadius: BorderRadius.circular(20)),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(backgroundColor: Colors.white, child: Icon(icon)),
-          const Spacer(),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          CircleAvatar(radius: 22, backgroundColor: c.card, child: Icon(icon, size: 24, color: c.ink)),
+          const SizedBox(height: 12),
+          Text(title, style: TextStyle(color: c.ink, fontSize: 16, fontWeight: FontWeight.w700, height: 1.2)),
         ],
       ),
     );
@@ -722,235 +584,159 @@ class _FeatureCard extends StatelessWidget {
 }
 
 class _VerifyEmailStep extends StatelessWidget {
-  const _VerifyEmailStep({required this.email, required this.text, required this.onResend});
+  const _VerifyEmailStep({required this.email, required this.error, required this.onResend});
 
   final String email;
-  final TextTheme text;
-  final Future<void> Function() onResend;
+  final String? error;
+  final VoidCallback? onResend;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final address = email.isEmpty ? 'your inbox' : email;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Check your email', style: text.headlineMedium),
-        const SizedBox(height: 12),
-        Text(
-          'We sent a verification link to $address. Open it, then come back and tap '
-          '"I\'ve verified my email" to continue.',
-          style: TextStyle(color: c.muted, height: 1.45, fontSize: 16),
+        _Heading(
+          'Check your email',
+          'We sent a verification link to $address. Open it, then come back and tap "I\'ve verified my email" to continue.',
         ),
-        const SizedBox(height: 20),
-        Text(
-          'Your account stays inactive until you verify. You can add a baby after that.',
-          style: TextStyle(color: c.muted, height: 1.4, fontSize: 14),
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: onResend,
+          child: const Text('Resend verification email'),
         ),
-        const SizedBox(height: 24),
-        TextButton(onPressed: onResend, child: const Text('Resend verification email')),
+        FormError(error),
       ],
     );
   }
 }
 
-class _SetupStep extends StatelessWidget {
-  const _SetupStep({
+/// "Create your account", or "Welcome back" when there is no [name] to fill in.
+class _AccountStep extends StatelessWidget {
+  const _AccountStep({
     required this.name,
     required this.email,
     required this.password,
-    required this.relationship,
-    required this.onRelationship,
-    required this.showCredentials,
-    required this.signInMode,
-    required this.onEnterSignInMode,
-    required this.onEnterSignUpMode,
-    required this.obscurePassword,
-    required this.onTogglePassword,
+    required this.error,
+    required this.onSubmit,
     required this.onGoogle,
-    required this.googleBusy,
-    required this.text,
+    required this.button,
+    required this.onSwitch,
   });
 
-  final TextEditingController name;
+  final TextEditingController? name;
   final TextEditingController email;
   final TextEditingController password;
-  final String? relationship;
-  final ValueChanged<String> onRelationship;
-  final bool showCredentials;
-  final bool signInMode;
-  final VoidCallback onEnterSignInMode;
-  final VoidCallback onEnterSignUpMode;
-  final bool obscurePassword;
-  final VoidCallback onTogglePassword;
-  final Future<void> Function() onGoogle;
-  final bool googleBusy;
-  final TextTheme text;
+  final String? error;
+  final VoidCallback? onSubmit;
+  final VoidCallback? onGoogle;
+  final Widget? button;
+  final VoidCallback? onSwitch;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final signingIn = showCredentials && signInMode;
+    final creating = name != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        creating
+            ? const _Heading('Create your account', 'An account keeps everything you log safe, and lets family join you later.')
+            : const _Heading('Welcome back', 'Sign in to pick up where you left off.'),
+        AccountFields(name: name, email: email, password: password, error: error, onSubmit: onSubmit),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: onSwitch,
+            child: Text(creating ? 'Already have an account? Sign in' : 'New here? Create an account'),
+          ),
+        ),
+        if (button != null) ...[const SizedBox(height: 12), button!, const SizedBox(height: 16)] else const SizedBox(height: 8),
+        GoogleOption(label: creating ? 'Sign up with Google' : 'Continue with Google', onPressed: onGoogle),
+      ],
+    );
+  }
+}
+
+class _RelationshipStep extends StatelessWidget {
+  const _RelationshipStep({
+    required this.name,
+    required this.joining,
+    required this.relationship,
+    required this.onRelationship,
+    required this.error,
+  });
+
+  /// Only when the account has no name yet, as after Google.
+  final TextEditingController? name;
+  final bool joining;
+  final String? relationship;
+  final ValueChanged<String> onRelationship;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(signingIn ? 'Login to existing account' : 'Let\'s get you set up', style: text.headlineMedium),
-        if (!signingIn) ...[
-          const SizedBox(height: 8),
-          Text(
-            'An account keeps everything you log safe, and lets family join you later.',
-            style: TextStyle(color: c.muted, height: 1.4),
-          ),
-        ],
-        if (!signingIn) ...[
-          const SizedBox(height: 24),
-          TextField(
-            controller: name,
-            decoration: const InputDecoration(labelText: 'Your name'),
-            textCapitalization: TextCapitalization.words,
-          ),
-          const SizedBox(height: 20),
-          Text('Who are you to the baby?', style: text.titleMedium),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final role in onboardingRelationships)
-                ChoiceChip(
-                  label: Text(role),
-                  selected: relationship == role,
-                  onSelected: (_) => onRelationship(role),
-                ),
-            ],
-          ),
-        ],
-        if (showCredentials) ...[
-          const SizedBox(height: 24),
-          TextField(
-            controller: email,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Email'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: password,
-            obscureText: obscurePassword,
-            decoration: InputDecoration(
-              labelText: 'Password',
-              helperText: signingIn ? null : 'At least 8 characters',
-              suffixIcon: IconButton(
-                onPressed: onTogglePassword,
-                icon: Icon(obscurePassword ? Icons.visibility_rounded : Icons.visibility_off_rounded),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Row(
-              children: [
-                Expanded(child: Divider(color: c.divider)),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('or', style: TextStyle(color: c.muted)),
-                ),
-                Expanded(child: Divider(color: c.divider)),
-              ],
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: googleBusy ? null : onGoogle,
-            icon: googleBusy
-                ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.login_rounded),
-            label: const Text('Continue with Google'),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Divider(color: c.divider),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: signingIn ? onEnterSignUpMode : onEnterSignInMode,
-              child: Text(signingIn ? 'New here? Create an account' : 'Already have an account? Log in'),
-            ),
-          ),
-        ],
+        _Heading(
+          'Who are you to the baby?',
+          joining ? 'Your family will see this next to your name.' : 'Family you invite later will see this next to what you log.',
+        ),
+        if (name != null) ...[NameField(controller: name!), const SizedBox(height: 20)],
+        RelationshipPicker(selected: relationship, onChanged: onRelationship),
+        FormError(error),
       ],
     );
   }
 }
 
 class _BabyStep extends StatelessWidget {
-  const _BabyStep({
-    required this.name,
-    required this.birthDate,
-    required this.onPickDate,
-    required this.onSkipLater,
-    required this.text,
-  });
+  const _BabyStep({required this.name, required this.birthDate, required this.onPickDate, required this.error});
 
   final TextEditingController name;
   final DateTime? birthDate;
   final VoidCallback onPickDate;
-  final VoidCallback onSkipLater;
-  final TextTheme text;
+  final String? error;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final text = Theme.of(context).textTheme;
     final age = birthDate == null ? null : ageLabel(birthDate!, DateTime.now());
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Now, tell us about your little one', style: text.headlineMedium),
-        const SizedBox(height: 8),
-        Text(
+        const _Heading(
+          'Now, tell us about your little one',
           'Their name and birthday let us show how old they are on Today and in the health passport. '
-          'A photo is a lovely extra. You can change any of this later.',
-          style: TextStyle(color: c.muted, height: 1.45),
+              'A photo is a lovely extra. You can change any of this later.',
         ),
-        const SizedBox(height: 20),
-        Center(child: BabyAvatar(size: 128)),
+        const SizedBox(height: 4),
+        const Center(child: BabyAvatar(size: 112)),
         const SizedBox(height: 8),
         Center(child: Text('Add a photo', style: text.titleMedium)),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         TextField(
           controller: name,
           decoration: const InputDecoration(labelText: 'Baby\'s name'),
           textCapitalization: TextCapitalization.words,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         ListTile(
           onTap: onPickDate,
           tileColor: c.pill,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          leading: const Icon(Icons.cake_rounded),
-          title: const Text('Date of birth'),
-          subtitle: birthDate == null
-              ? null
-              : Text('${DateFormat('d MMMM yyyy').format(birthDate!)}${age == null ? '' : ' · $age'}'),
-          trailing: const Icon(Icons.chevron_right_rounded),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          leading: Icon(Icons.cake_rounded, color: c.muted),
+          title: Text('Date of birth', style: text.titleMedium),
+          subtitle: Text(birthDate == null
+              ? 'Add'
+              : '${DateFormat('d MMMM yyyy').format(birthDate!)}${age == null ? '' : ' · $age'}'),
+          trailing: Icon(Icons.chevron_right_rounded, color: c.muted),
         ),
-        const SizedBox(height: 12),
-        TextButton(
-          onPressed: onSkipLater,
-          child: const Text('I\'ll add these later'),
-        ),
+        FormError(error),
       ],
     );
   }
-}
-
-/// Routes after splash based on session and onboarding state.
-Future<Widget> onboardingAwareHome(FeedingStore store) async {
-  if (!store.signedIn) {
-    return OnboardingFlow(store: store, kind: resolveOnboardingKind(store, signedIn: false));
-  }
-  if (needsOnboarding(store)) {
-    return OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: 2);
-  }
-  return MainShell(store: store);
 }

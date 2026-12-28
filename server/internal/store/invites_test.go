@@ -55,6 +55,43 @@ func TestInviteExpiryAndConcurrentClaim(t *testing.T) {
 	}
 }
 
+// The family sees who a member says they are, over what the inviter chose.
+func TestFamilyShowsTheMembersOwnRelationship(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "family.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	owner, baby, guest := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, id := range []string{owner, guest} {
+		if err := db.CreateUser(ctx, id, id+"@example.com", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.CreateBaby(ctx, owner, baby, "Ada", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateInvite(ctx, owner, baby, Invite{Code: "code", Name: "Sam", Relationship: "Family friend"}); err != nil {
+		t.Fatal(err)
+	}
+	shown := func(want string) {
+		t.Helper()
+		family, _, err := db.Family(ctx, owner, baby)
+		if err != nil || len(family) != 1 || family[0].Relationship != want {
+			t.Fatalf("want %q, got %v, %v", want, family, err)
+		}
+	}
+	shown("Family friend")
+	if _, err := db.AcceptInvite(ctx, guest, "code"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateMembershipRelationship(ctx, guest, baby, "Godmother"); err != nil {
+		t.Fatal(err)
+	}
+	shown("Godmother")
+}
+
 // Accepted invites from before members existed become members when the
 // database is upgraded, and the upgrade can be repeated.
 func TestMembersFromEarlierInvites(t *testing.T) {

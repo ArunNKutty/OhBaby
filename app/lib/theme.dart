@@ -129,7 +129,22 @@ class AppColors extends ThemeExtension<AppColors> {
   );
 
   @override
-  AppColors copyWith() => this;
+  AppColors copyWith({Color? bg, Color? primary}) => AppColors(
+        bg: bg ?? this.bg,
+        panel: panel,
+        card: card,
+        ink: ink,
+        muted: muted,
+        pill: pill,
+        divider: divider,
+        primary: primary ?? this.primary,
+        onPrimary: onPrimary,
+        selected: selected,
+        chosen: chosen,
+        onChosen: onChosen,
+        danger: danger,
+        tints: tints,
+      );
 
   @override
   AppColors lerp(AppColors? other, double t) => t < 0.5 || other == null ? this : other;
@@ -155,8 +170,14 @@ IconData iconFor(EntryType type) => switch (type) {
 const uiFont = 'Google Sans';
 const wordmarkFont = 'Nunito';
 
-ThemeData buildTheme(Brightness brightness) {
-  final c = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
+/// Sign-up and sign-in: the design's navy buttons on its lighter page. It has
+/// no dark version, so dark is the app's own.
+ThemeData accountTheme(Brightness brightness) => brightness == Brightness.dark
+    ? buildTheme(brightness)
+    : buildTheme(brightness, AppColors.light.copyWith(bg: AppColors.light.panel, primary: const Color(0xFF17192C)));
+
+ThemeData buildTheme(Brightness brightness, [AppColors? colors]) {
+  final c = colors ?? (brightness == Brightness.dark ? AppColors.dark : AppColors.light);
   final scheme = ColorScheme.fromSeed(
     seedColor: c.primary,
     brightness: brightness,

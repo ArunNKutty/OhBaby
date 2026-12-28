@@ -56,6 +56,8 @@ class EntrySheetScaffold extends StatelessWidget {
     // Sideways with the keyboard open, a pinned Save leaves no room for the field being typed in.
     final pinSave = media.size.height - media.viewInsets.bottom >= 360;
     final save = SafeArea(
+      // The same button in both places, so a tap that also closes the keyboard still saves.
+      key: GlobalObjectKey(context),
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -280,7 +282,8 @@ class _AmountStepperState extends State<AmountStepper> {
           icon: Icon(Icons.remove_rounded, color: widget.value <= 0 ? c.muted : c.ink),
         ),
         Container(
-          width: 92,
+          // Grows with large phone text, so the number isn't cut off.
+          width: 20 + MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5).scale(72),
           margin: const EdgeInsets.only(right: 8),
           child: TextField(
             controller: _text,

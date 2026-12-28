@@ -208,6 +208,37 @@ void main() {
     expect(tester.getRect(find.text('Save')).bottom, lessThanOrEqualTo(190));
   });
 
+  testWidgets('sideways, a tap on Save that closes the keyboard still saves', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.enterText(find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField)), '90');
+    tester.view.physicalSize = const Size(844 * 3, 390 * 3);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200 * 3);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'), 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(find.text('Save')));
+    await tester.pump();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(store.entries.single.amountMl, 90);
+  });
+
+  testWidgets('the amount box grows with large phone text', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    final box = find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField));
+    final normal = tester.getSize(box).width;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(box).width, normal + 36);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the whole amount box opens the field', (tester) async {
     final store = await newStore();
     await openSheet(tester, BottleSheet(store: store));
@@ -367,7 +398,7 @@ void main() {
           await tester.tap(find.text(v as String));
           await tester.pump();
         } else if (v is DateTime) {
-          // A sleep's last rows start below the Save bar's edge, a scroll away.
+          // The wide test font pushes a sleep's last rows below the visible part of the list.
           tester.widget<TimeRow>(find.widgetWithText(TimeRow, field, skipOffstage: false)).onChanged(v);
           await tester.pump();
         } else {

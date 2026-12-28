@@ -125,7 +125,7 @@ class _MainShellState extends State<MainShell> {
             ListenableBuilder(
               listenable: widget.store,
               builder: (context, _) =>
-                  widget.store.storageReady ? const SizedBox.shrink() : LinearProgressIndicator(minHeight: 3, color: c.primary),
+                  widget.store.storageReady ? const SizedBox.shrink() : LinearProgressIndicator(minHeight: 3, color: c.accent),
             ),
             Expanded(
               child: IndexedStack(
@@ -138,7 +138,7 @@ class _MainShellState extends State<MainShell> {
                     onOpenProfile: () => setState(() => _tab = 3),
                   ),
                   TrendsScreen(store: widget.store, onOpenDay: _openDay, onOpenProfile: () => setState(() => _tab = 3)),
-                  CalendarScreen(store: widget.store),
+                  CalendarScreen(store: widget.store, onOpenProfile: () => setState(() => _tab = 3)),
                   ProfileScreen(store: widget.store, active: _tab == 3),
                 ],
               ),

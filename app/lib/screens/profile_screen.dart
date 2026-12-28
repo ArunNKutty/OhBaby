@@ -5,7 +5,9 @@ import 'package:intl/intl.dart';
 import '../auth/firebase_sign_in.dart';
 import '../auth/session_recovery.dart';
 import '../data/feeding_store.dart';
+import '../models/entry.dart';
 import '../models/trends.dart';
+import '../sheets/invite_sheet.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/baby_photo_button.dart';
@@ -15,6 +17,7 @@ import '../onboarding/onboarding.dart';
 import 'login_screen.dart';
 import 'onboarding_flow.dart';
 import 'passport_screen.dart';
+import 'relationship_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.store, this.pickPhoto, this.active = true});
@@ -141,10 +144,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           padding: const EdgeInsets.only(bottom: 40),
           children: [
             const AppHeader(),
-            Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 18), child: Text('Profile', style: textTheme.headlineLarge)),
+            const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: AppCard(
+                raised: true,
                 padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
                 child: Column(
                   children: [
@@ -167,8 +171,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const Divider(),
                     _ProfileRow(
                       label: 'Date of birth',
-                      value: birth == null ? (store.canEdit ? 'Add' : 'Not set') : DateFormat('d MMM y').format(birth),
+                      value: birth == null ? (store.canEdit ? 'Add' : 'Not set') : DateFormat('d MMMM y').format(birth),
                       onTap: store.canEdit ? _editBirthDate : null,
+                    ),
+                    const Divider(),
+                    // Their own, so someone who may only look can change it too.
+                    _ProfileRow(
+                      label: 'Relationship',
+                      value: store.membershipRelationship.isEmpty ? 'Add' : store.membershipRelationship,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RelationshipScreen(store: store))),
                     ),
                   ],
                 ),
@@ -179,13 +190,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
               child: AppCard(
+                raised: true,
                 padding: EdgeInsets.zero,
                 child: Material(
                   type: MaterialType.transparency,
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                    leading: CircleAvatar(radius: 22, backgroundColor: c.primary, child: Icon(Icons.health_and_safety_rounded, color: c.onPrimary)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                    leading: const TypeIcon(EntryType.pump, icon: Icons.health_and_safety_rounded),
                     title: Text('Health passport', style: textTheme.titleMedium),
                     subtitle: Text(
                       'Latest measurements, vaccines, medicines and daily averages to share with your doctor',
@@ -195,16 +207,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PassportScreen(store: store))),
                   ),
                 ),
-              ),
-            ),
-            const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Appearance')),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Segmented<ThemeMode>(
-                expand: true,
-                options: const {ThemeMode.system: 'Match phone', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'},
-                selected: store.themeMode,
-                onChanged: store.setThemeMode,
               ),
             ),
             if (widget.active && store.signedIn && store.api != null) ...[
@@ -218,19 +220,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: AppCard(
+                raised: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(store.needsSignIn ? 'Session expired' : 'Signed in', style: textTheme.titleLarge),
-                    const SizedBox(height: 6),
-                    Text(
-                      store.needsSignIn
-                          ? 'Your entries are still on this device. Sign in as ${store.userEmail} to resume syncing.'
-                          : store.userEmail == null || store.userEmail!.isEmpty
-                          ? "Everything you log is saved to your account."
-                          : 'Everything you log is saved to ${store.userEmail}.',
-                      style: textTheme.bodyMedium?.copyWith(fontSize: 15),
-                    ),
+                    if (store.needsSignIn) ...[
+                      Text('Session expired', style: textTheme.titleLarge),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Your entries are still on this device. Sign in as ${store.userEmail} to resume syncing.',
+                        style: textTheme.bodyMedium?.copyWith(fontSize: 15),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: c.chosen,
+                            foregroundColor: c.onChosen,
+                            child: Text(ownerName(store).characters.first.toUpperCase()),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(ownerName(store), overflow: TextOverflow.ellipsis, style: textTheme.titleMedium),
+                                Text(store.userEmail ?? '', overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     if (!store.needsSignIn && store.syncError != null) ...[
                       const SizedBox(height: 8),
                       Text(store.syncError!, style: TextStyle(color: c.ink)),
@@ -246,12 +267,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: const Text('Sign in'),
                       )
                     else ...[
-                      FilledButton(onPressed: _signOut, child: const Text('Log out')),
+                      OutlinedButton.icon(
+                        onPressed: _signOut,
+                        // The red is too dark to read on the dark theme.
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          foregroundColor: Theme.of(context).brightness == Brightness.dark ? c.ink : c.danger,
+                          side: BorderSide(color: c.divider, width: 1.5),
+                        ),
+                        icon: const Icon(Icons.logout_rounded, size: 20),
+                        label: const Text('Log out'),
+                      ),
                       const SizedBox(height: 4),
                       TextButton(onPressed: _delete, child: const Text('Delete account')),
                     ],
                   ],
                 ),
+              ),
+            ),
+            const Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 10), child: SectionLabel('Appearance')),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Segmented<ThemeMode>(
+                expand: true,
+                options: const {ThemeMode.system: 'Match phone', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'},
+                selected: store.themeMode,
+                onChanged: store.setThemeMode,
               ),
             ),
             Padding(
@@ -289,7 +330,10 @@ class _ProfileRow extends StatelessWidget {
         child: Row(
           children: [
             Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
-            Flexible(child: Text(value, style: TextStyle(color: c.muted, fontSize: 16), overflow: TextOverflow.ellipsis)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(value, textAlign: TextAlign.right, style: TextStyle(color: c.muted, fontSize: 16), overflow: TextOverflow.ellipsis),
+            ),
             const SizedBox(width: 4),
             if (onTap != null) Icon(Icons.chevron_right_rounded, color: c.ink),
           ],

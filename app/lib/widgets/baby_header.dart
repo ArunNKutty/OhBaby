@@ -4,10 +4,35 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import '../data/feeding_store.dart';
+import '../models/trends.dart';
 import '../theme.dart';
 import 'common.dart';
 
-/// The baby's photo and name at the top of Today and Trends. They shrink into a bar that
+/// [BabyHeader] for the store's baby, as a sliver.
+class BabySliverHeader extends StatelessWidget {
+  const BabySliverHeader({super.key, required this.store, required this.onTap});
+
+  final FeedingStore store;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final birth = store.birthDate;
+    return SliverPersistentHeader(
+      pinned: true,
+      delegate: BabyHeader(
+        name: store.babyName,
+        age: birth == null ? '' : ageLabel(birth, store.now()),
+        photo: store.babyPhoto,
+        textScaler: MediaQuery.textScalerOf(context),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+/// The baby's photo and name at the top of Today, Trends and Calendar. They shrink into a bar that
 /// stays put as the page scrolls under it.
 class BabyHeader extends SliverPersistentHeaderDelegate {
   const BabyHeader({required this.name, required this.age, required this.photo, required this.textScaler, required this.onTap});

@@ -8,13 +8,15 @@ import '../models/trends.dart';
 import '../sheets/appointment_sheet.dart';
 import '../theme.dart';
 import '../widgets/appointments.dart';
+import '../widgets/baby_header.dart';
 import '../widgets/common.dart';
 
 /// Appointments: the next one, a month to look around in, and past visits.
 class CalendarScreen extends StatefulWidget {
-  const CalendarScreen({super.key, required this.store});
+  const CalendarScreen({super.key, required this.store, required this.onOpenProfile});
 
   final FeedingStore store;
+  final VoidCallback onOpenProfile;
 
   @override
   State<CalendarScreen> createState() => _CalendarScreenState();
@@ -71,7 +73,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 onPressed: () => showAppointmentSheet(context, widget.store, day: _day),
                 backgroundColor: c.primary,
                 foregroundColor: c.onPrimary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                shape: const StadiumBorder(),
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('Add appointment', style: TextStyle(fontSize: 16)),
               )
@@ -86,52 +88,53 @@ class _CalendarScreenState extends State<CalendarScreen> {
           final onDay = all.where((a) => isSameDay(a.start, _day)).toList();
           final upcoming = all.where((a) => !a.isOver(now)).take(10).toList();
           final past = all.reversed.where((a) => a.isOver(now)).take(20).toList();
-          return ListView(
-            padding: const EdgeInsets.only(bottom: 120),
-            children: [
-              const AppHeader(),
-              Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 14), child: Text('Calendar', style: textTheme.headlineLarge)),
-              if (next != null)
-                _Section(label: 'Next up', child: _NextUp(appointment: next, now: now, onTap: () => _select(next.start))),
-              _Section(
-                child: AppCard(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _MonthGrid(
-                        month: _month,
-                        selected: _day,
-                        today: now,
-                        busy: {for (final a in all) dateOnly(a.start)},
-                        onSelect: _select,
-                        onBrowse: _browse,
-                      ),
-                      const SizedBox(height: 12),
-                      const Divider(),
-                      const SizedBox(height: 16),
-                      Text(isSameDay(_day, now) ? 'Today' : DateFormat('EEEE d MMMM').format(_day), style: textTheme.titleMedium),
-                      const SizedBox(height: 4),
-                      if (onDay.isEmpty)
-                        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Nothing planned.', style: textTheme.bodyMedium))
-                      else
-                        for (final a in onDay) AppointmentRow(appointment: a, now: now, onTap: () => _open(a), readOnly: !widget.store.canEdit),
-                    ],
+          return CustomScrollView(slivers: [
+            BabySliverHeader(store: widget.store, onTap: widget.onOpenProfile),
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 20, bottom: 120),
+              sliver: SliverList.list(children: [
+                if (next != null)
+                  _Section(label: 'Next up', child: _NextUp(appointment: next, now: now, onTap: () => _select(next.start))),
+                _Section(
+                  child: AppCard(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _MonthGrid(
+                          month: _month,
+                          selected: _day,
+                          today: now,
+                          busy: {for (final a in all) dateOnly(a.start)},
+                          onSelect: _select,
+                          onBrowse: _browse,
+                        ),
+                        const SizedBox(height: 12),
+                        const Divider(),
+                        const SizedBox(height: 16),
+                        Text(isSameDay(_day, now) ? 'Today' : DateFormat('EEEE d MMMM').format(_day), style: textTheme.titleMedium),
+                        const SizedBox(height: 4),
+                        if (onDay.isEmpty)
+                          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Nothing planned.', style: textTheme.bodyMedium))
+                        else
+                          for (final a in onDay) AppointmentRow(appointment: a, now: now, onTap: () => _open(a), readOnly: !widget.store.canEdit),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              if (upcoming.isNotEmpty)
-                _Section(
-                  label: 'Upcoming',
-                  child: _Rows([for (final a in upcoming) AppointmentRow(appointment: a, now: now, showDate: true, onTap: () => _open(a), readOnly: !widget.store.canEdit)]),
-                ),
-              if (past.isNotEmpty)
-                _Section(
-                  label: 'Past visits',
-                  child: _Rows([for (final a in past) PastVisitRow(appointment: a, onTap: () => _open(a), readOnly: !widget.store.canEdit)]),
-                ),
-            ],
-          );
+                if (upcoming.isNotEmpty)
+                  _Section(
+                    label: 'Upcoming',
+                    child: _Rows([for (final a in upcoming) AppointmentRow(appointment: a, now: now, showDate: true, onTap: () => _open(a), readOnly: !widget.store.canEdit)]),
+                  ),
+                if (past.isNotEmpty)
+                  _Section(
+                    label: 'Past visits',
+                    child: _Rows([for (final a in past) PastVisitRow(appointment: a, onTap: () => _open(a), readOnly: !widget.store.canEdit)]),
+                  ),
+              ]),
+            ),
+          ]);
         },
       ),
     );

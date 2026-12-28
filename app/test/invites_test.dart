@@ -653,6 +653,25 @@ void main() {
     expect(store.babyId, isNot('owners-baby'));
   });
 
+  testWidgets('the village card shows until someone is invited', (tester) async {
+    phoneSize(tester);
+    final store = await newStore();
+    var invited = false;
+    store.api = ApiClient(httpClient: MockClient((req) async => json({'invites': [if (invited) invite], 'role': 'owner'})));
+    Future<void> open() async {
+      await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: FamilyCard(key: UniqueKey(), store: store))));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    expect(find.text('Bring in your village'), findsOneWidget);
+    expect(find.text('Dad · parent@example.com'), findsOneWidget);
+    invited = true;
+    await open();
+    expect(find.text('Bring in your village'), findsNothing);
+    expect(find.textContaining('Track Bea together'), findsOneWidget);
+  });
+
   testWidgets('a second family is refused with a clear message', (tester) async {
     phoneSize(tester);
     final store = await newStore();

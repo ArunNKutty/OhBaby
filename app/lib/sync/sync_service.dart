@@ -50,11 +50,10 @@ class SyncService {
 
   /// Writes the relationship for the current baby. The baby must already exist on the server.
   Future<void> saveMembershipRelationship(String relationship) async {
-    final token = store.accessToken;
     final api = store.api;
     final babyId = store.babyId;
-    if (token == null || api == null || babyId.isEmpty) return;
-    await api.updateProfile(token, relationship: relationship, babyId: babyId);
+    if (api == null || babyId.isEmpty) return;
+    await _authed(api, 'PATCH', '/v1/me', body: {'relationship': relationship, 'baby_id': babyId});
     await store.setUserProfile(relationship: relationship);
   }
 

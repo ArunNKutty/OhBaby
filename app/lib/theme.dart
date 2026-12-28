@@ -41,6 +41,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.divider,
     required this.primary,
     required this.onPrimary,
+    required this.accent,
     required this.selected,
     required this.chosen,
     required this.onChosen,
@@ -60,9 +61,12 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color pill;
   final Color divider;
 
-  /// Filled buttons and the add button.
+  /// Main buttons: filled buttons and the add buttons.
   final Color primary;
   final Color onPrimary;
+
+  /// What is running or switched on, and Material's own highlights. [onPrimary] goes on it.
+  final Color accent;
 
   /// Soft marks: the chosen tab and calendar day, avatars, borders.
   final Color selected;
@@ -86,8 +90,9 @@ class AppColors extends ThemeExtension<AppColors> {
     muted: Color(0xFF5C6570),
     pill: Color(0xFFF1EFEA),
     divider: Color(0xFFE2DFD8),
-    primary: Color(0xFF5962A4),
+    primary: Color(0xFF17192C),
     onPrimary: Colors.white,
+    accent: Color(0xFF5962A4),
     selected: Color(0xFFDDDFEF),
     chosen: Color(0xFF5962A4),
     onChosen: Colors.white,
@@ -113,6 +118,7 @@ class AppColors extends ThemeExtension<AppColors> {
     divider: Color(0xFF2E3740),
     primary: Color(0xFFB9CCD9),
     onPrimary: Color(0xFF15191E),
+    accent: Color(0xFFB9CCD9),
     selected: Color(0xFF3D5A73),
     chosen: Color(0xFF3D5A73),
     onChosen: Color(0xFFE8ECEF),
@@ -129,7 +135,7 @@ class AppColors extends ThemeExtension<AppColors> {
   );
 
   @override
-  AppColors copyWith({Color? bg, Color? primary}) => AppColors(
+  AppColors copyWith({Color? bg, Color? accent}) => AppColors(
         bg: bg ?? this.bg,
         panel: panel,
         card: card,
@@ -137,8 +143,9 @@ class AppColors extends ThemeExtension<AppColors> {
         muted: muted,
         pill: pill,
         divider: divider,
-        primary: primary ?? this.primary,
+        primary: primary,
         onPrimary: onPrimary,
+        accent: accent ?? this.accent,
         selected: selected,
         chosen: chosen,
         onChosen: onChosen,
@@ -170,18 +177,18 @@ IconData iconFor(EntryType type) => switch (type) {
 const uiFont = 'Google Sans';
 const wordmarkFont = 'Nunito';
 
-/// Sign-up and sign-in: the design's navy buttons on its lighter page. It has
-/// no dark version, so dark is the app's own.
+/// Sign-up, sign-in and "Who are you to the baby?": all navy, on the design's
+/// lighter page. It has no dark version, so dark is the app's own.
 ThemeData accountTheme(Brightness brightness) => brightness == Brightness.dark
     ? buildTheme(brightness)
-    : buildTheme(brightness, AppColors.light.copyWith(bg: AppColors.light.panel, primary: const Color(0xFF17192C)));
+    : buildTheme(brightness, AppColors.light.copyWith(bg: AppColors.light.panel, accent: AppColors.light.primary));
 
 ThemeData buildTheme(Brightness brightness, [AppColors? colors]) {
   final c = colors ?? (brightness == Brightness.dark ? AppColors.dark : AppColors.light);
   final scheme = ColorScheme.fromSeed(
-    seedColor: c.primary,
+    seedColor: c.accent,
     brightness: brightness,
-    primary: c.primary,
+    primary: c.accent,
     onPrimary: c.onPrimary,
     surface: c.card,
     onSurface: c.ink,
@@ -264,7 +271,7 @@ ThemeData buildTheme(Brightness brightness, [AppColors? colors]) {
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.onPrimary : c.muted),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.primary : c.pill),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.accent : c.pill),
     ),
     dialogTheme: DialogThemeData(backgroundColor: c.card, surfaceTintColor: Colors.transparent),
     datePickerTheme: DatePickerThemeData(backgroundColor: c.card, surfaceTintColor: Colors.transparent),

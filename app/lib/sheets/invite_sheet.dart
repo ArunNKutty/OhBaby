@@ -19,6 +19,7 @@ Uri emailInvite(String message) => Uri(
     );
 
 String ownerName(FeedingStore store) {
+  if (store.userDisplayName.isNotEmpty) return store.userDisplayName;
   final name = store.userEmail?.split('@').first ?? '';
   return name.isEmpty ? 'A parent' : name[0].toUpperCase() + name.substring(1);
 }

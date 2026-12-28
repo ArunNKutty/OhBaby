@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../data/feeding_store.dart';
+import '../models/entry.dart';
 import '../models/family.dart';
 import '../screens/join_family.dart';
 import '../sheets/invite_sheet.dart';
@@ -69,14 +70,20 @@ class _FamilyCardState extends State<FamilyCard> {
     // A member joined by invitation: the baby is the family's, so there is
     // nobody to invite and nothing to remove.
     final member = store.onTeam;
+    final email = store.userEmail ?? '';
     return AppCard(
-      padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
+      raised: true,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(member
-            ? 'You are part of ${store.babyName}’s family. Everyone sees the same log.'
-            : 'Track ${store.babyName} together. Invite a partner, grandparent or nanny to add and see entries.'),
+        if (member)
+          Text('You are part of ${store.babyName}’s family. Everyone sees the same log.')
+        else
+          FutureBuilder(
+            future: _family,
+            builder: (context, snapshot) => _intro(alone: !store.needsSignIn && !snapshot.hasError && (snapshot.data?.isEmpty ?? false)),
+          ),
         const SizedBox(height: 12),
-        _person('$owner (you)', store.userEmail ?? '', member ? permissions[store.canEdit]! : 'Owner'),
+        _person('$owner (you)', [store.membershipRelationship, email].where((part) => part.isNotEmpty).join(' · '), member ? permissions[store.canEdit]! : 'Owner'),
         // The list holds invites only, so the owner is added here.
         if (member) _person('Parent', 'Started this family', 'Owner'),
         FutureBuilder<List<FamilyInvite>>(
@@ -118,6 +125,25 @@ class _FamilyCardState extends State<FamilyCard> {
     );
   }
 
+  /// What the family is for, until someone is invited.
+  Widget _intro({required bool alone}) {
+    final baby = store.babyName == 'My baby' ? 'your baby' : store.babyName;
+    if (!alone) return Text('Track $baby together. Everyone here sees the same log.');
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const TypeIcon(EntryType.pump, icon: Icons.diversity_1_rounded),
+        const SizedBox(width: 12),
+        Expanded(child: Text('Bring in your village', style: Theme.of(context).textTheme.titleLarge)),
+      ]),
+      const SizedBox(height: 10),
+      Text(
+        'Invite your partner, a grandparent or the nanny. Everyone logs to the same timeline, '
+        'so nobody has to ask when $baby last ate.',
+        style: TextStyle(color: context.colors.muted, height: 1.4),
+      ),
+    ]);
+  }
+
   Widget _person(String name, String detail, String badge, {VoidCallback? onTap, Widget? trailing}) {
     final c = context.colors;
     final text = Theme.of(context).textTheme;
@@ -128,7 +154,7 @@ class _FamilyCardState extends State<FamilyCard> {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Row(children: [
-            CircleAvatar(backgroundColor: c.selected, foregroundColor: c.ink, child: Text(name.characters.firstOrNull?.toUpperCase() ?? '?')),
+            CircleAvatar(backgroundColor: c.chosen, foregroundColor: c.onChosen, child: Text(name.characters.firstOrNull?.toUpperCase() ?? '?')),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, style: text.titleSmall),
@@ -138,8 +164,8 @@ class _FamilyCardState extends State<FamilyCard> {
             Container(
               constraints: const BoxConstraints(maxWidth: 98),
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 7),
-              decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(6)),
-              child: Text(badge, style: text.bodySmall),
+              decoration: BoxDecoration(color: c.tint(TintKind.diaper).bg, borderRadius: BorderRadius.circular(6)),
+              child: Text(badge, style: text.bodySmall?.copyWith(color: c.tint(TintKind.diaper).fg)),
             ),
             if (trailing != null) trailing else if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 18),
           ]),

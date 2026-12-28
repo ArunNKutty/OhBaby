@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/main.dart';
@@ -35,6 +36,26 @@ Future<void> waitOutSnackBar(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('Today: the baby header does not overflow part way through shrinking', (tester) async {
+    phoneSize(tester);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final store = await newStore();
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpAndSettle();
+    for (final scale in [1.0, 1.6, 2.0, 2.35]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpAndSettle();
+      final day = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      // An overflow on any of these frames fails the test.
+      for (var offset = 0.0; offset <= 100; offset += 3) {
+        day.jumpTo(min(offset, day.maxScrollExtent));
+        await tester.pump();
+      }
+      day.jumpTo(0);
+      await tester.pump();
+    }
+  });
+
   testWidgets('Today: the baby header shrinks and stays as the day scrolls, at large text too', (tester) async {
     phoneSize(tester);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;

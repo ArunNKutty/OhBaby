@@ -307,11 +307,14 @@ class _BabyHeader extends SliverPersistentHeaderDelegate {
   static const _nameLine = 1.25;
   static const _ageLine = 1.45;
 
-  @override
-  double get maxExtent => 16 + max(72, (_bigName * _nameLine + _ageSize * _ageLine).ceilToDouble()) + 8;
+  // Each drawn line rounds up to whole pixels, part way through the shrink too.
+  static const _slack = 2.0;
 
   @override
-  double get minExtent => 8 + max(40, (_smallName * _nameLine).ceilToDouble()) + 8;
+  double get maxExtent => 16 + max(72, (_bigName * _nameLine + _ageSize * _ageLine).ceilToDouble() + _slack) + 8;
+
+  @override
+  double get minExtent => 8 + max(40, (_smallName * _nameLine).ceilToDouble() + _slack) + 8;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {

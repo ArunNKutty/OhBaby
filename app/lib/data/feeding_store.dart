@@ -179,6 +179,16 @@ class FeedingStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Trends cards closed on this phone, by [TrendCard.id].
+  Set<String> get closedTrends => {...(jsonDecode(_meta['closed_trends'] ?? '[]') as List).cast<String>()};
+
+  Future<void> setTrendClosed(String id, bool closed) async {
+    final next = closedTrends;
+    closed ? next.add(id) : next.remove(id);
+    await _putMeta('closed_trends', jsonEncode([...next]));
+    notifyListeners();
+  }
+
   /// Opens drift/SQLite on web after the UI is already visible (memory-first).
   Future<void> attachPersistentStorage(Future<FeedingRepository> Function() open) async {
     if (_storageOpening || storageReady) return;

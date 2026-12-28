@@ -4,72 +4,82 @@ import 'package:intl/intl.dart';
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
 import '../models/trends.dart';
+import '../sheets/add_entry_sheet.dart';
 import '../sheets/presets.dart';
 import '../theme.dart';
+import '../widgets/baby_header.dart';
 import '../widgets/common.dart';
-import '../widgets/line_chart.dart';
-import '../widgets/sparkline.dart';
 import '../widgets/timeline.dart';
 
 class TrendsScreen extends StatefulWidget {
-  const TrendsScreen({super.key, required this.store, required this.onOpenDay});
+  const TrendsScreen({super.key, required this.store, required this.onOpenDay, required this.onOpenProfile});
 
   final FeedingStore store;
   final ValueChanged<DateTime> onOpenDay;
+  final VoidCallback onOpenProfile;
 
   @override
   State<TrendsScreen> createState() => _TrendsScreenState();
 }
 
 class _TrendsScreenState extends State<TrendsScreen> {
-  Period period = Period.week;
+  /// First of the 7 days shown. Null follows today.
   DateTime? _start;
 
   FeedingStore get store => widget.store;
 
-  DateTime get start => _start ?? period.startOf(store.now());
+  DateTime get _latest => addDays(store.now(), 1 - trendDays);
 
-  /// How many periods the sparklines and charts look back over.
-  int get history => period == Period.week ? 8 : 6;
+  DateTime get start => _start ?? _latest;
 
-  String _periodTitle(DateTime now) {
-    final current = period.startOf(now);
-    if (start == current) return 'This ${period.noun}';
-    if (start == period.shift(current, -1)) return 'Last ${period.noun}';
-    return period == Period.week ? 'Week of ${DateFormat('d MMM').format(start)}' : DateFormat('MMMM y').format(start);
-  }
+  void _show(DateTime start) => setState(() => _start = start.isBefore(_latest) ? start : null);
 
   String _range() {
-    final last = period.endOf(start).subtract(const Duration(days: 1));
-    final sameMonth = start.month == last.month;
-    final from = DateFormat(sameMonth ? 'd' : 'd MMM').format(start);
+    final last = addDays(start, trendDays - 1);
+    final from = DateFormat(start.month == last.month ? 'd' : 'd MMM').format(start);
     return '$from – ${DateFormat('d MMM y').format(last)}';
   }
 
-  Future<void> _pickPeriod() async {
+  Future<void> _pickLastDay() async {
     final now = store.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: start,
+      initialDate: addDays(start, trendDays - 1),
       firstDate: DateTime(now.year - 3),
       lastDate: now,
-      helpText: period == Period.week ? 'Go to the week of' : 'Go to the month of',
+      helpText: 'Show the 7 days up to',
     );
-    if (picked != null) setState(() => _start = period.startOf(picked));
+    if (picked != null) _show(addDays(picked, 1 - trendDays));
   }
 
-  void _openChart(Metric metric) {
-    final now = store.now();
-    final values = series(store.entries, metric, start, period, history, now);
-    showModalBottomSheet<void>(
+  Future<void> _addBack(List<TrendCard> closed) async {
+    final id = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.9,
-        child: MetricChartSheet(metric: metric, period: period, values: values),
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Add a card', style: Theme.of(context).textTheme.titleLarge),
+            ),
+            for (final card in closed)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                leading: _icon(card, 36),
+                title: Text(card.title, style: Theme.of(context).textTheme.titleMedium),
+                subtitle: Text(card.value),
+                trailing: Icon(Icons.add_rounded, color: context.colors.ink),
+                onTap: () => Navigator.pop(context, card.id),
+              ),
+          ],
+        ),
       ),
     );
+    if (id != null) await store.setTrendClosed(id, false);
   }
 
   @override
@@ -78,286 +88,226 @@ class _TrendsScreenState extends State<TrendsScreen> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final now = store.now();
-        final all = store.entries;
-        final isCurrent = start == period.startOf(now);
-        final prevStart = period.shift(start, -1);
-        final routines = routineCounts(all, start, period);
-        final readings = measurements(all);
-        final days = dayRows(all, start, period, now);
-        return ListView(
-          padding: const EdgeInsets.only(bottom: 40),
-          children: [
-            const AppHeader(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-              child: Text('Trends', style: textTheme.headlineLarge),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Segmented<Period>(
-                  options: const {Period.week: 'Week', Period.month: 'Month'},
-                  selected: period,
-                  onChanged: (p) => setState(() {
-                    period = p;
-                    _start = null;
-                    store.track('trends_viewed', {'period': p.name});
-                  }),
-                ),
+        final birth = store.birthDate;
+        return CustomScrollView(
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: BabyHeader(
+                name: store.babyName,
+                age: birth == null ? '' : ageLabel(birth, store.now()),
+                photo: store.babyPhoto,
+                textScaler: MediaQuery.textScalerOf(context),
+                onTap: widget.onOpenProfile,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(_periodTitle(now), style: textTheme.headlineMedium),
-                              InkWell(
-                                onTap: _pickPeriod,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        _range(),
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontWeight: FontWeight.w700, color: context.colors.muted, fontSize: 15),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Icon(Icons.calendar_month_outlined, size: 18, color: context.colors.muted),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        RoundIconButton(
-                          icon: Icons.chevron_left_rounded,
-                          tooltip: 'Previous ${period.noun}',
-                          onPressed: () => setState(() => _start = prevStart),
-                        ),
-                        const SizedBox(width: 6),
-                        RoundIconButton(
-                          icon: Icons.chevron_right_rounded,
-                          tooltip: 'Next ${period.noun}',
-                          onPressed: isCurrent ? null : () => setState(() => _start = period.shift(start, 1)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    Text('Average per day', style: textTheme.titleLarge),
-                    if (isCurrent) Text("Today is added once it's over.", style: textTheme.bodyMedium),
-                    const SizedBox(height: 8),
-                    for (final metric in Metric.values)
-                      _MetricRow(
-                        metric: metric,
-                        value: averagePerDay(all, metric, start, period, now),
-                        previous: averagePerDay(all, metric, prevStart, period, now),
-                        period: period,
-                        spark: [for (final v in series(all, metric, start, period, history, now)) v.value],
-                        onTap: () => _openChart(metric),
-                      ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'The small lines show the last ${period == Period.week ? '8 weeks' : '6 months'}. Tap a row for its chart.',
-                      style: textTheme.bodyMedium,
-                    ),
-                  ],
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 40),
+              sliver: SliverList.list(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+                  child: Text('Trends', style: textTheme.headlineLarge),
                 ),
-              ),
-            ),
-            if (routines.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Routines', style: textTheme.titleLarge),
-                      Text(
-                        isCurrent
-                            ? 'Times this ${period.noun} so far, against last ${period.noun}.'
-                            : 'Times this ${period.noun}, against the ${period.noun} before.',
-                        style: textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      for (final r in routines)
-                        _InfoRow(
-                          icon: TypeIcon(EntryType.routine, icon: presetIcon(r.title, iconFor(EntryType.routine))),
-                          title: r.title,
-                          value: '${r.thisPeriod} ${r.thisPeriod == 1 ? 'time' : 'times'}${isCurrent ? ' so far' : ''}',
-                          detail: '${r.lastPeriod} ${r.lastPeriod == 1 ? 'time' : 'times'} last ${period.noun}',
-                        ),
-                    ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: store.entries.isEmpty ? _empty(context) : _content(context),
+                    ),
                   ),
                 ),
-              ),
-            ],
-            if (readings.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Measurements', style: textTheme.titleLarge),
-                      Text(
-                        'Weight, height and other numbers you logged. The small lines show the latest readings.',
-                        style: textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      for (final m in readings) _MeasurementRow(measurement: m),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Each day', style: textTheme.titleLarge),
-                    Text('Tap a day to see its timeline.', style: textTheme.bodyMedium),
-                    const SizedBox(height: 8),
-                    if (days.isEmpty) Text('Nothing logged yet.', style: textTheme.bodyMedium),
-                    for (final d in days) ...[
-                      const Divider(),
-                      _DayRow(
-                        row: d,
-                        now: now,
-                        onTap: () => showDaySheet(context, d, onOpenDay: () => widget.onOpenDay(d.day)),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              ]),
             ),
           ],
         );
       },
     );
   }
-}
 
-class _MetricRow extends StatelessWidget {
-  const _MetricRow({
-    required this.metric,
-    required this.value,
-    required this.previous,
-    required this.period,
-    required this.spark,
-    required this.onTap,
-  });
+  List<Widget> _empty(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final whose = store.babyName == 'My baby' ? 'your baby' : store.babyName;
+    return [
+      Text('Your patterns will show up here', style: textTheme.headlineSmall),
+      const SizedBox(height: 4),
+      Text(
+        "Log for a couple of days and Trends shows $whose's daily averages for feeds, sleep and diapers, "
+        'and how this week compares with the last.',
+        style: textTheme.bodyMedium,
+      ),
+      if (store.canEdit) ...[
+        const SizedBox(height: 20),
+        FilledButton(onPressed: () => showAddEntry(context, store), child: const Text('Log the first entry')),
+      ],
+    ];
+  }
 
-  final Metric metric;
-  final double value;
-  final double previous;
-  final Period period;
-  final List<double> spark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
+  List<Widget> _content(BuildContext context) {
     final c = context.colors;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            TypeIcon(metric.type),
-            const SizedBox(width: 16),
-            Expanded(
+    final textTheme = Theme.of(context).textTheme;
+    final note = TextStyle(color: c.muted, fontSize: 13);
+    final now = store.now();
+    final isCurrent = start == _latest;
+    final closedIds = store.closedTrends;
+    final cards = trendCards(store.entries, start, now);
+    final open = cards.where((card) => !closedIds.contains(card.id)).toList();
+    final closed = cards.where((card) => closedIds.contains(card.id)).toList();
+    Widget cell(int i) => Expanded(
+          child: i < open.length ? _Card(open[i], onClose: () => store.setTrendClosed(open[i].id, true)) : const SizedBox.shrink(),
+        );
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: _pickLastDay,
+              borderRadius: BorderRadius.circular(8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(metric.label, style: TextStyle(color: c.muted, fontSize: 14)),
-                  Text(metric.format(value), style: Theme.of(context).textTheme.headlineSmall),
-                  Text(changeLabel(value, previous, period), style: TextStyle(color: c.muted, fontSize: 14)),
+                  Text(
+                    isCurrent ? 'Last 7 days' : '7 days to ${DateFormat('d MMM').format(addDays(start, trendDays - 1))}',
+                    style: textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _range(),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, color: c.muted),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.calendar_month_outlined, size: 18, color: c.muted),
+                    ],
+                  ),
                 ],
               ),
             ),
-            Sparkline(values: spark, color: c.tintFor(metric.type).line),
-            const SizedBox(width: 8),
-            Icon(Icons.chevron_right_rounded, color: c.ink),
-          ],
-        ),
+          ),
+          RoundIconButton(
+            icon: Icons.chevron_left_rounded,
+            tooltip: 'Previous 7 days',
+            onPressed: () => _show(addDays(start, -trendDays)),
+          ),
+          const SizedBox(width: 4),
+          RoundIconButton(
+            icon: Icons.chevron_right_rounded,
+            tooltip: 'Next 7 days',
+            onPressed: isCurrent ? null : () => _show(addDays(start, trendDays)),
+          ),
+        ],
       ),
-    );
+      const SizedBox(height: 24),
+      if (isCurrent) Text("Today is added once it's over.", style: note),
+      const SizedBox(height: 12),
+      for (var i = 0; i < open.length; i += 2)
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [cell(i), const SizedBox(width: 8), cell(i + 1)],
+            ),
+          ),
+        ),
+      if (open.isEmpty) Text('All closed. Add a card to see an average again.', style: note),
+      if (closed.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () => _addBack(closed),
+          style: OutlinedButton.styleFrom(side: BorderSide(color: c.divider, width: 1.5)),
+          icon: const Icon(Icons.add_rounded),
+          label: Text('Add a card (${closed.length})'),
+        ),
+      ],
+      const SizedBox(height: 24),
+      Text('Each day', style: textTheme.titleMedium),
+      Text('Tap a day to see its timeline.', style: note),
+      const SizedBox(height: 12),
+      for (final d in dayRows(store.entries, start)) ...[
+        const Divider(),
+        _DayRow(
+          row: d,
+          now: now,
+          onTap: () => showDaySheet(context, d, onOpenDay: () => widget.onOpenDay(d.day)),
+        ),
+      ],
+    ];
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.icon, required this.title, required this.value, required this.detail, this.trailing});
+Widget _icon(TrendCard card, double size) => TypeIcon(
+      card.type,
+      size: size,
+      icon: card.type == EntryType.routine ? presetIcon(card.title, iconFor(EntryType.routine)) : null,
+    );
 
-  final Widget icon;
-  final String title;
-  final String value;
-  final String detail;
-  final Widget? trailing;
+/// An average and how it compares. Tapping lists the days behind it.
+class _Card extends StatelessWidget {
+  const _Card(this.card, {required this.onClose});
+
+  final TrendCard card;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
+    final canOpen = card.days.isNotEmpty;
+    return Material(
+      color: c.pill,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.passthrough,
         children: [
-          icon,
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: TextStyle(color: c.muted, fontSize: 14)),
-                Text(value, style: Theme.of(context).textTheme.titleLarge),
-                Text(detail, style: TextStyle(color: c.muted, fontSize: 14)),
-              ],
+          InkWell(
+            onTap: canOpen ? () => _showDays(context, card) : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _icon(card, 28),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(card.value, maxLines: 1, style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                      if (canOpen) Icon(Icons.chevron_right_rounded, size: 20, color: c.muted),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(card.title, style: TextStyle(color: c.ink, fontSize: 13, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(card.change, style: TextStyle(color: c.muted, fontSize: 11)),
+                ],
+              ),
             ),
           ),
-          if (trailing != null) trailing!,
+          Positioned(
+            top: 0,
+            right: 0,
+            child: IconButton(
+              tooltip: 'Close ${card.title}',
+              onPressed: onClose,
+              iconSize: 16,
+              color: c.muted,
+              style: IconButton.styleFrom(fixedSize: const Size.square(40), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _MeasurementRow extends StatelessWidget {
-  const _MeasurementRow({required this.measurement});
-
-  final Measurement measurement;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = measurement;
-    String number(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : '${(v * 100).round() / 100}';
-    final unit = m.unit.isEmpty ? '' : ' ${m.unit}';
-    final count = '${m.readings.length} ${m.readings.length == 1 ? 'reading' : 'readings'}';
-    final change = m.change == null ? count : '${formatChange(m.change!, m.unit)} since ${DateFormat('d MMM').format(m.previous!.at)} · $count';
-    final recent = m.readings.length > 10 ? m.readings.sublist(m.readings.length - 10) : m.readings;
-    return _InfoRow(
-      icon: TypeIcon(EntryType.other, icon: presetIcon(m.title, iconFor(EntryType.other)), kind: OtherKind.of(m.title)),
-      title: m.title,
-      value: '${number(m.latest.value)}$unit',
-      detail: change,
-      trailing: recent.length < 2
-          ? null
-          : Sparkline(values: [for (final r in recent) r.value], color: context.colors.tint(TintKind.measurement).line, fromZero: false),
     );
   }
 }
@@ -374,14 +324,16 @@ class DaySummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    Widget item(EntryType type, String text) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(iconFor(type), size: oneLine ? 16 : 20, color: c.tintFor(type).line),
-            SizedBox(width: oneLine ? 4 : 6),
-            Text(text, style: TextStyle(color: c.ink, fontSize: oneLine ? 14 : 16, fontWeight: FontWeight.w700)),
-          ],
-        );
+    Widget item(EntryType type, String text) => oneLine
+        ? _RowItem(iconFor(type), c.tintFor(type).line, text)
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(iconFor(type), size: 20, color: c.tintFor(type).line),
+              const SizedBox(width: 6),
+              Text(text, style: TextStyle(color: c.ink, fontSize: 16, fontWeight: FontWeight.w700)),
+            ],
+          );
     final t = totals;
     final items = [
       if (t.breast > Duration.zero) item(EntryType.breast, formatCompact(t.breast)),
@@ -393,11 +345,64 @@ class DaySummary extends StatelessWidget {
       return FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
-        child: Row(children: [for (final (i, w) in items.indexed) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 10), child: w)]),
+        child: Row(children: [for (final (i, w) in items.indexed) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 14), child: w)]),
       );
     }
     return Wrap(spacing: 16, runSpacing: 6, children: items);
   }
+}
+
+/// A small icon and its words in an "Each day" row.
+class _RowItem extends StatelessWidget {
+  const _RowItem(this.icon, this.color, this.text);
+
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(text, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+          ),
+        ],
+      );
+}
+
+/// What a day had besides feeds, pumping and diapers: one item for each routine,
+/// medicine, measurement and so on, routines first.
+List<Widget> _otherItems(BuildContext context, List<Entry> entries) {
+  final groups = <(EntryType, String), List<Entry>>{};
+  for (final type in [EntryType.routine, EntryType.other]) {
+    for (final e in entries) {
+      if (e.type == type) groups.putIfAbsent((type, e.heading), () => []).add(e);
+    }
+  }
+  return [
+    for (final list in groups.values) _groupItem(context, list),
+  ];
+}
+
+/// "Bath", "Bath ×2", "Sleep 2h 5m", "Weight 4.87 kg".
+Widget _groupItem(BuildContext context, List<Entry> list) {
+  final first = list.first;
+  final time = list.fold(Duration.zero, (total, e) => total + e.routineDuration);
+  final text = first.type != EntryType.routine && first.detail.isNotEmpty
+      ? '${first.heading} ${first.detail}'
+      : time > Duration.zero
+          ? '${first.heading} ${formatCompact(time)}'
+          : list.length > 1
+              ? '${first.heading} ×${list.length}'
+              : first.heading;
+  return _RowItem(
+    presetIcon(first.title, iconFor(first.type)),
+    context.colors.tint(tintKindOf(first.type, OtherKind.of(first.title))).line,
+    text,
+  );
 }
 
 class _DayRow extends StatelessWidget {
@@ -412,11 +417,12 @@ class _DayRow extends StatelessWidget {
     final c = context.colors;
     final t = row.totals;
     final hasTotals = t.breast > Duration.zero || t.bottleMl > 0 || t.pumpedMl > 0 || t.diapers > 0;
-    final n = row.entries.length;
+    final others = _otherItems(context, row.entries);
+    final note = TextStyle(color: c.muted, fontSize: 13);
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
           children: [
             SizedBox(
@@ -424,20 +430,28 @@ class _DayRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(isSameDay(row.day, now) ? 'Today' : DateFormat('EEE').format(row.day), style: TextStyle(color: c.muted, fontSize: 14)),
-                  Text(DateFormat('d MMM').format(row.day), style: Theme.of(context).textTheme.titleMedium),
+                  Text(isSameDay(row.day, now) ? 'Today' : DateFormat('EEE').format(row.day), style: TextStyle(color: c.muted, fontSize: 11)),
+                  Text(
+                    DateFormat('d MMM').format(row.day),
+                    style: TextStyle(color: c.ink, fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
                 ],
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: n == 0
-                  ? Text('Nothing logged', style: TextStyle(color: c.muted, fontSize: 16))
-                  : hasTotals
-                      ? DaySummary(totals: t, oneLine: true)
-                      : Text(n == 1 ? '1 entry' : '$n entries', style: TextStyle(color: c.ink, fontSize: 16)),
+              child: !hasTotals && others.isEmpty
+                  ? Text('Nothing logged', style: note)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (hasTotals) DaySummary(totals: t, oneLine: true),
+                        if (hasTotals && others.isNotEmpty) const SizedBox(height: 6),
+                        if (others.isNotEmpty) Wrap(spacing: 12, runSpacing: 4, children: others),
+                      ],
+                    ),
             ),
-            Icon(Icons.chevron_right_rounded, color: c.muted),
+            Icon(Icons.chevron_right_rounded, size: 20, color: c.muted),
           ],
         ),
       ),
@@ -490,98 +504,57 @@ Future<void> showDaySheet(BuildContext context, DayRow row, {required VoidCallba
   );
 }
 
-/// One metric's average per day over the last weeks or months, as a chart
-/// and a list.
-class MetricChartSheet extends StatefulWidget {
-  const MetricChartSheet({super.key, required this.metric, required this.period, required this.values});
-
-  final Metric metric;
-  final Period period;
-  final List<PeriodValue> values;
-
-  @override
-  State<MetricChartSheet> createState() => _MetricChartSheetState();
-}
-
-class _MetricChartSheetState extends State<MetricChartSheet> {
-  late int selected = widget.values.length - 1;
-
-  String _name(DateTime start) =>
-      widget.period == Period.week ? 'Week of ${DateFormat('d MMM').format(start)}' : DateFormat('MMMM y').format(start);
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final textTheme = Theme.of(context).textTheme;
-    final metric = widget.metric;
-    final tint = c.tintFor(metric.type);
-    final values = widget.values;
-    final pick = values.isEmpty ? null : values[selected];
-    final span = widget.period == Period.week ? 'the last 8 weeks' : 'the last 6 months';
-    return Material(
-      color: c.card,
+/// Each day behind a card's number, newest first.
+Future<void> _showDays(BuildContext context, TrendCard card) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       clipBehavior: Clip.antiAlias,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      child: Column(
-        children: [
-          Container(
-            color: tint.bg,
-            padding: const EdgeInsets.fromLTRB(4, 8, 52, 8),
-            child: Row(
-              children: [
-                IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: Icon(Icons.close_rounded, color: c.ink)),
-                Expanded(child: Text(metric.label, textAlign: TextAlign.center, style: textTheme.headlineSmall)),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-              children: [
-                Row(
-                  children: [
-                    TypeIcon(metric.type, size: 36),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text('Average per day for each of $span', style: textTheme.bodyMedium)),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                if (pick != null)
-                  Text.rich(TextSpan(children: [
-                    TextSpan(text: metric.formatShort(pick.value), style: textTheme.titleMedium),
-                    TextSpan(text: '   ${_name(pick.start)}', style: TextStyle(color: c.muted)),
-                  ])),
-                const SizedBox(height: 8),
-                LineChart(
-                  points: [for (final v in values) ChartPoint(DateFormat(widget.period == Period.week ? 'd MMM' : 'MMM').format(v.start), v.value)],
-                  color: tint.line,
-                  formatAxis: (v) => metric.formatShort(v),
-                  selected: selected,
-                  onSelect: (i) => setState(() => selected = i),
-                  semanticLabel: 'Chart. ${[for (final v in values) '${_name(v.start)}: ${metric.formatShort(v.value)}'].join(', ')}',
-                ),
-                const SizedBox(height: 8),
-                Text('Tap the chart to read a point.', style: textTheme.bodyMedium),
-                const SizedBox(height: 22),
-                Text('All values', style: textTheme.titleLarge),
-                const SizedBox(height: 4),
-                for (final v in values.reversed) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(_name(v.start), style: TextStyle(color: c.ink, fontSize: 16))),
-                        Text(metric.formatShort(v.value), style: textTheme.titleMedium),
-                      ],
-                    ),
-                  ),
-                  const Divider(),
+      builder: (context) {
+        final c = context.colors;
+        final textTheme = Theme.of(context).textTheme;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              color: c.tintFor(card.type).bg,
+              padding: const EdgeInsets.fromLTRB(4, 8, 52, 8),
+              child: Row(
+                children: [
+                  IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: Icon(Icons.close_rounded, color: c.ink)),
+                  Expanded(child: Text(card.title, textAlign: TextAlign.center, style: textTheme.headlineMedium)),
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                children: [
+                  Row(
+                    children: [
+                      _icon(card, 36),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text('Each day behind ${card.behind}', style: textTheme.bodyMedium)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (final (i, (day, value)) in card.days.indexed) ...[
+                    if (i > 0) const Divider(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(DateFormat('EEE d MMM').format(day), style: textTheme.bodyLarge)),
+                          Text(value, style: textTheme.titleMedium),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
-  }
-}

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../auth/firebase_sign_in.dart';
@@ -16,6 +17,7 @@ import '../sync/sync_service.dart';
 import '../theme.dart';
 import '../widgets/account_form.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/baby_photo_button.dart';
 import '../widgets/common.dart';
 import '../widgets/relationship_picker.dart';
 import 'join_family.dart';
@@ -29,6 +31,7 @@ class OnboardingFlow extends StatefulWidget {
     required this.kind,
     this.initialStep = 0,
     this.googleReturn,
+    this.pickPhoto,
   });
 
   final FeedingStore store;
@@ -37,6 +40,9 @@ class OnboardingFlow extends StatefulWidget {
 
   /// Set when Google's page just sent the parent back: see [takeGoogleReturn].
   final String? googleReturn;
+
+  /// Replaces the photo picker in tests.
+  final Future<XFile?> Function()? pickPhoto;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -198,7 +204,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   Future<void> _createAccount() async {
     if (_parentName.text.trim().isEmpty) return _fail('Enter your name.');
-    if (_email.text.trim().isEmpty || _password.text.length < 8) {
+    if (!_email.text.contains('@') || _password.text.length < 8) {
       return _fail('Enter a valid email and a password of at least 8 characters.');
     }
     await _run(() async {
@@ -370,7 +376,17 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           }),
           error: _error,
         ),
-      _ => _BabyStep(name: _babyName, birthDate: _birthDate, onPickDate: _pickBirthDate, error: _error),
+      _ => _BabyStep(
+          store: store,
+          name: _babyName,
+          birthDate: _birthDate,
+          onPickDate: _pickBirthDate,
+          onPhoto: (error) {
+            if (mounted) setState(() => _error = error);
+          },
+          pickPhoto: widget.pickPhoto,
+          error: _error,
+        ),
     };
     return Scaffold(
       backgroundColor: context.colors.bg,
@@ -710,11 +726,25 @@ class _RelationshipStep extends StatelessWidget {
 }
 
 class _BabyStep extends StatelessWidget {
-  const _BabyStep({required this.name, required this.birthDate, required this.onPickDate, required this.error});
+  const _BabyStep({
+    required this.store,
+    required this.name,
+    required this.birthDate,
+    required this.onPickDate,
+    required this.onPhoto,
+    required this.pickPhoto,
+    required this.error,
+  });
+
+  final FeedingStore store;
 
   final TextEditingController name;
   final DateTime? birthDate;
   final VoidCallback onPickDate;
+
+  /// A photo was chosen (null) or could not be (what went wrong).
+  final ValueChanged<String?> onPhoto;
+  final Future<XFile?> Function()? pickPhoto;
   final String? error;
 
   @override
@@ -731,9 +761,19 @@ class _BabyStep extends StatelessWidget {
               'A photo is a lovely extra. You can change any of this later.',
         ),
         const SizedBox(height: 4),
-        const Center(child: BabyAvatar(size: 112)),
-        const SizedBox(height: 8),
-        Center(child: Text('Add a photo', style: text.titleMedium)),
+        ListenableBuilder(
+          listenable: store,
+          builder: (context, _) => Column(
+            children: [
+              BabyPhotoButton(store: store, size: 112, onResult: onPhoto, pickPhoto: pickPhoto),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => chooseBabyPhoto(context, store, onPhoto, pickPhoto: pickPhoto),
+                child: Text(store.babyPhoto == null ? 'Add a photo' : 'Change photo'),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: name,

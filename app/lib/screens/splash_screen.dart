@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../data/feeding_store.dart';
 import '../platform/browser.dart';
-import '../sync/sync_service.dart';
 import '../theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/common.dart';
@@ -38,10 +37,10 @@ class _SplashScreenState extends State<SplashScreen> {
     await _storageReady();
     if (!mounted) return;
     final store = widget.store;
-    // The account may already have a baby this device hasn't fetched yet: look before
-    // opening setup, but don't hold a bad connection for long.
-    if (store.signedIn && needsOnboarding(store)) {
-      await SyncService(store).syncAfterRunning().timeout(const Duration(seconds: 3), onTimeout: () {});
+    // The account may already have a baby this device hasn't fetched yet: give the
+    // launch sync up to 3 seconds to find it before opening setup.
+    for (var i = 0; i < 30 && store.syncing && needsOnboarding(store); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       if (!mounted) return;
     }
     final Widget home;

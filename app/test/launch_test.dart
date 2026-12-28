@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
+import 'package:baby_feed_tracker/data/memory_repository.dart';
 import 'package:baby_feed_tracker/main.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'helpers.dart';
@@ -107,20 +108,32 @@ void main() {
   });
 
   for (final (answers, opens) in [(true, 'the log'), (false, 'setup')]) {
-    testWidgets('signed in with no baby here, and a sync that ${answers ? 'finds one' : 'hangs'}, opens $opens', (tester) async {
-      final store = await newStore(onboardingComplete: false);
+    testWidgets('signed in with no baby here, and a launch sync that ${answers ? 'finds one' : 'hangs'}, opens $opens', (tester) async {
+      final saved = MemoryFeedingRepository();
+      await FeedingStore(repository: saved).rememberSession(accessToken: 'a', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+      final store = FeedingStore(storageReady: false);
+      var syncs = 0;
       store.performSync = () async {
-        await Future<void>.delayed(Duration(seconds: answers ? 1 : 60));
-        if (answers) await store.markOnboardingComplete();
+        syncs++;
+        store.setSyncing(true);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (answers) await store.adoptBaby('baby-1', 'Bea', birthDate: '2026-09-01');
+        await Future<void>.delayed(const Duration(seconds: 60));
+        store.setSyncing(false);
       };
       await tester.pumpWidget(BabyFeedTrackerApp(store: store));
-      await tester.pump(const Duration(milliseconds: 500));
+      unawaited(store.attachPersistentStorage(() async => saved));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
       expect(find.byType(SplashScreen), findsOneWidget);
-      await tester.pump(Duration(milliseconds: answers ? 600 : 2600));
-      await tester.pumpAndSettle();
+      // Opens as soon as the baby is there, or after 3 seconds.
+      for (var i = 0; i < (answers ? 6 : 26); i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(find.byType(MainShell), answers ? findsOneWidget : findsNothing);
       expect(find.byType(OnboardingFlow), answers ? findsNothing : findsOneWidget);
-      await tester.pump(const Duration(seconds: 60));
+      expect(syncs, 1);
+      await tester.pump(const Duration(seconds: 61));
     });
   }
 

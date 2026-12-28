@@ -23,20 +23,17 @@ ApiClient firebaseOff() => ApiClient(
     );
 
 void main() {
-  testWidgets('splash stays for 3 seconds, then login when signed out', (tester) async {
+  testWidgets('launch goes straight to login when signed out', (tester) async {
     final store = FeedingStore();
     await store.load();
     store.api = firebaseOff();
 
     await tester.pumpWidget(BabyFeedTrackerApp(store: store));
-    expect(find.byType(SplashScreen), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(find.byType(SplashScreen), findsOneWidget);
-    expect(find.byType(OnboardingFlow), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pumpAndSettle();
+    // Only the fade: no wait on top of loading.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(find.byType(SplashScreen), findsNothing);
     expect(find.byType(OnboardingFlow), findsOneWidget);
     expect(find.byType(MainShell), findsNothing);
     expect(find.text('Get started'), findsOneWidget);
@@ -45,7 +42,7 @@ void main() {
   testWidgets('splash goes to the log when a session is saved', (tester) async {
     final store = await newStore();
     store.api = firebaseOff();
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.byType(OnboardingFlow), findsNothing);
@@ -113,7 +110,7 @@ void main() {
     final store = FeedingStore(storageReady: false);
     await store.load();
 
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pump(const Duration(seconds: 5));
     expect(find.byType(SplashScreen), findsOneWidget);
 

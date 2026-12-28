@@ -42,12 +42,10 @@ class BabyFeedTrackerApp extends StatefulWidget {
     super.key,
     required this.store,
     this.backgroundTasks = false,
-    this.splashDuration = const Duration(seconds: 3),
   });
 
   final FeedingStore store;
   final bool backgroundTasks;
-  final Duration splashDuration;
 
   @override
   State<BabyFeedTrackerApp> createState() => _BabyFeedTrackerAppState();
@@ -119,7 +117,7 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
         ),
         home: home,
       ),
-      child: SplashScreen(store: widget.store, duration: widget.splashDuration),
+      child: SplashScreen(store: widget.store),
     );
   }
 }

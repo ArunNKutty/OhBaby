@@ -11,19 +11,14 @@ import '../onboarding/onboarding.dart';
 import 'main_shell.dart';
 import 'onboarding_flow.dart';
 
-/// Shown on every launch for [duration], then the log for a signed-in user or
-/// the login page for everyone else. The saved session lives in on-device
-/// storage, so this also waits for that to open. Coming back from Google's
-/// sign-in page is not a launch: that stays blank and returns to the form.
+/// Shown on every launch until on-device storage opens, as the saved session
+/// lives there. Then the log for a signed-in user or the login page for
+/// everyone else. Coming back from Google's sign-in page is not a launch: that
+/// stays blank and returns to the form.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({
-    super.key,
-    required this.store,
-    this.duration = const Duration(seconds: 3),
-  });
+  const SplashScreen({super.key, required this.store});
 
   final FeedingStore store;
-  final Duration duration;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -39,7 +34,7 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _continue() async {
-    await Future.wait([Future<void>.delayed(_googleReturn == null ? widget.duration : Duration.zero), _storageReady()]);
+    await _storageReady();
     if (!mounted) return;
     final store = widget.store;
     final Widget home;

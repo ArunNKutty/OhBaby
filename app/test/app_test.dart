@@ -23,7 +23,7 @@ import 'helpers.dart';
 
 Future<void> pumpApp(WidgetTester tester, FeedingStore store) async {
   phoneSize(tester);
-  await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+  await tester.pumpWidget(BabyFeedTrackerApp(store: store));
   await tester.pumpAndSettle();
 }
 
@@ -44,7 +44,7 @@ void main() {
     phoneSize(tester);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final store = await newStore();
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     for (final scale in [1.0, 1.6, 2.0, 2.35]) {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -71,7 +71,7 @@ void main() {
     for (var i = 1; i <= 5; i++) {
       await store.saveAppointment(Appointment(id: 'a$i', kind: AppointmentKind.checkup, title: 'Visit $i', start: testNow.add(Duration(days: i)), updatedAt: testNow));
     }
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     final name = find.text('Bea');
     final age = find.text('6 weeks old');
@@ -242,7 +242,7 @@ void main() {
     final store = await newStore(clock: clock);
     await store.setLiveTimer(LiveTimer(type: EntryType.breast, start: testNow).startSide(TimerSide.left, testNow));
     phoneSize(tester);
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     Future<void> tap(Finder finder) async {
@@ -330,7 +330,7 @@ void main() {
     }
     phoneSize(tester);
     tester.view.physicalSize = const Size(1170, 1200);
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add a quick button (7 closed)'));
     await tester.pumpAndSettle();
@@ -389,7 +389,7 @@ void main() {
     final clock = TestClock();
     final store = await newStore(clock: clock);
     phoneSize(tester);
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     Future<void> tap(Finder finder) async {
@@ -435,7 +435,7 @@ void main() {
     final store = await newStore();
     phoneSize(tester);
     tester.view.physicalSize = const Size(1080, 1500);
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add an entry'));
     await tester.pumpAndSettle();
@@ -468,7 +468,7 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2000);
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     expect(find.text('Choose a side to start'), findsOneWidget);
   });

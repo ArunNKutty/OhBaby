@@ -8,6 +8,7 @@ import '../data/feeding_store.dart';
 import '../models/trends.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
+import '../widgets/baby_photo_button.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card.dart';
 import '../onboarding/onboarding.dart';
@@ -33,40 +34,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _familyRevision = 0;
 
   FeedingStore get store => widget.store;
-
-  Future<void> _choosePhoto() async {
-    if (store.babyPhoto != null) {
-      final action = await showModalBottomSheet<String>(
-        context: context,
-        builder: (context) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(leading: const Icon(Icons.photo_rounded), title: const Text('Choose another photo'), onTap: () => Navigator.pop(context, 'pick')),
-              ListTile(leading: const Icon(Icons.delete_outline_rounded), title: const Text('Remove photo'), onTap: () => Navigator.pop(context, 'remove')),
-            ],
-          ),
-        ),
-      );
-      if (action == 'remove') return store.setBabyPhoto(null);
-      if (action != 'pick') return;
-    }
-    try {
-      final file = await (widget.pickPhoto ?? () => ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 512, maxHeight: 512, imageQuality: 80))();
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      // A photo that did not shrink (some browsers cannot resize HEIC) is still
-      // kept, but not if it is too big for this phone's storage.
-      if (bytes.length > 1500000) {
-        setState(() => _error = 'That photo is too large. Try a smaller one.');
-        return;
-      }
-      await store.setBabyPhoto(bytes);
-      setState(() => _error = null);
-    } catch (_) {
-      setState(() => _error = 'The photo could not be added.');
-    }
-  }
 
   Future<void> _editName() async {
     final name = await askText(
@@ -181,27 +148,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
                 child: Column(
                   children: [
-                    Semantics(
-                      button: store.canEdit,
-                      label: !store.canEdit ? "Baby's photo" : store.babyPhoto == null ? 'Add a photo' : 'Change photo',
-                      excludeSemantics: true,
-                      child: GestureDetector(
-                        onTap: store.canEdit ? _choosePhoto : null,
-                        child: Stack(
-                          children: [
-                            BabyAvatar(photo: store.babyPhoto, size: 104),
-                            if (store.canEdit) Positioned(
-                              right: -2,
-                              bottom: -2,
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle, border: Border.all(color: c.card, width: 3)),
-                                child: Icon(Icons.photo_camera_rounded, size: 18, color: c.onPrimary),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    BabyPhotoButton(
+                      store: store,
+                      size: 104,
+                      pickPhoto: widget.pickPhoto,
+                      onResult: (error) {
+                        if (mounted) setState(() => _error = error);
+                      },
                     ),
                     const SizedBox(height: 14),
                     Text(store.babyName, style: textTheme.headlineSmall, textAlign: TextAlign.center),

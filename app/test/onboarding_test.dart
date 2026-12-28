@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'helpers.dart';
 
@@ -133,12 +134,13 @@ void main() {
     expect(find.text('Baby\'s name'), findsNothing);
   });
 
-  Future<FeedingStore> open(WidgetTester tester, {bool signedIn = false, OnboardingKind kind = OnboardingKind.ownerNewUser, int step = 0}) async {
+  Future<FeedingStore> open(WidgetTester tester,
+      {bool signedIn = false, OnboardingKind kind = OnboardingKind.ownerNewUser, int step = 0, Future<XFile?> Function()? pickPhoto}) async {
     phoneSize(tester);
     final store = await newStore(signedIn: signedIn, onboardingComplete: false);
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
-      home: OnboardingFlow(store: store, kind: kind, initialStep: step),
+      home: OnboardingFlow(store: store, kind: kind, initialStep: step, pickPhoto: pickPhoto),
     ));
     await tester.pumpAndSettle();
     return store;
@@ -160,6 +162,11 @@ void main() {
     expect(find.text('Who are you to the baby?'), findsNothing);
     await tap(tester, 'Create account');
     expect(find.text('Enter your name.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Your name'), 'Alex');
+    await tester.enterText(find.widgetWithText(TextField, 'Email'), 'alex.example.com');
+    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'long enough');
+    await tap(tester, 'Create account');
+    expect(find.textContaining('Enter a valid email'), findsOneWidget);
   });
 
   testWidgets('an existing parent signs in from the first screen, and can move between the two forms', (tester) async {
@@ -202,6 +209,23 @@ void main() {
     await tap(tester, 'Continue');
     expect(store.membershipRelationship, 'Mum\'s friend');
     expect(find.text('Baby\'s name'), findsOneWidget);
+  });
+
+  testWidgets('a photo can be added on the baby step, and a failure is shown', (tester) async {
+    final photo = base64Decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+    var fails = true;
+    final store = await open(tester,
+        signedIn: true,
+        kind: OnboardingKind.returningUser,
+        step: babyStep,
+        pickPhoto: () async => fails ? throw Exception('no access') : XFile.fromData(photo));
+    await tap(tester, 'Add a photo');
+    expect(find.text('The photo could not be added.'), findsOneWidget);
+    fails = false;
+    await tap(tester, 'Add a photo');
+    expect(store.babyPhoto, photo);
+    expect(find.text('The photo could not be added.'), findsNothing);
+    expect(find.text('Change photo'), findsOneWidget);
   });
 
   testWidgets('joining a family sends who they are, and a failed try can be repeated', (tester) async {

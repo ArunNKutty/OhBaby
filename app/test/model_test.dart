@@ -154,6 +154,17 @@ void main() {
       expect(bath.days[2], (DateTime(2026, 10, 10), '1 time'));
     });
 
+    test('a routine that stops or starts being timed is counted, not shown as 0 m', () {
+      List<Entry> walks({required bool timedBefore}) => [
+            for (final day in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+              entry(EntryType.routine, at(day), title: 'Walk', length: Duration(minutes: (day < 7) == timedBefore ? 20 : 0)),
+          ];
+      for (final timedBefore in [true, false]) {
+        final card = find(walks(timedBefore: timedBefore), 'Walk');
+        expect((card.value, card.change), ('6 times', 'Same as the 7 days before'));
+      }
+    });
+
     test('change labels', () {
       expect(changeLabel(290, 281), 'Up 3% on the 7 days before');
       expect(changeLabel(59, 60.2), 'Down 2% on the 7 days before');

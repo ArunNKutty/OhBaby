@@ -187,12 +187,15 @@ List<TrendCard> trendCards(Iterable<Entry> all, DateTime start, DateTime now) {
   String times(double v) => '${v.round()} ${v.round() == 1 ? 'time' : 'times'}';
 
   final uses = <String, int>{};
-  final timed = <String, int>{};
   for (final e in byDay.values.expand((list) => list)) {
-    if (e.type != EntryType.routine) continue;
-    uses[e.heading] = (uses[e.heading] ?? 0) + 1;
-    if (e.routineDuration > Duration.zero) timed[e.heading] = (timed[e.heading] ?? 0) + 1;
+    if (e.type == EntryType.routine) uses[e.heading] = (uses[e.heading] ?? 0) + 1;
   }
+  // Mostly logged with a length in each of the two weeks it was done, or the
+  // week without lengths would read as 0 m.
+  bool timed(String title) => [days, before].every((week) {
+        final done = [for (final d in week) ...byDay[d]!.where((e) => e.type == EntryType.routine && e.heading == title)];
+        return done.isEmpty || done.where((e) => e.routineDuration > Duration.zero).length * 2 > done.length;
+      });
   final routines = uses.keys.toList()
     ..sort((a, b) {
       final byUse = uses[b]!.compareTo(uses[a]!);
@@ -205,8 +208,7 @@ List<TrendCard> trendCards(Iterable<Entry> all, DateTime start, DateTime now) {
     card(EntryType.pump, 'Pumped', (l) => Totals.of(l).pumpedMl.toDouble(), ml),
     card(EntryType.diaper, 'Diapers', (l) => Totals.of(l).diapers.toDouble(), count),
     for (final title in routines)
-      // Mostly timed: one bath with a length must not turn the others into 0 m.
-      if ((timed[title] ?? 0) * 2 > uses[title]!)
+      if (timed(title))
         card(
           EntryType.routine,
           title,

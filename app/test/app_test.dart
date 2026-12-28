@@ -94,6 +94,8 @@ void main() {
       await tester.tap(find.text(tab));
       await tester.pumpAndSettle();
       expect(find.text(tab), findsOneWidget);
+      // No strip of another colour behind the status bar.
+      expect(tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor, AppColors.light.panel);
       expect(tester.getSize(name).height, bigName);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
       await tester.pumpAndSettle();

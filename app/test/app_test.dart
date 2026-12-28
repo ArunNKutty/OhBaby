@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -660,6 +661,29 @@ void main() {
     expect(find.text('Who are you to the baby?'), findsNothing);
     expect(find.text('Grandparent'), findsOneWidget);
     expect(saved, [{'relationship': 'Grandparent', 'baby_id': store.babyId}]);
+  });
+
+  testWidgets('Profile: going back while the relationship saves leaves Profile open', (tester) async {
+    final store = await newStore();
+    final answer = Completer<http.Response>();
+    store.api = ApiClient(
+      base: 'http://api.test',
+      httpClient: MockClient((req) async => req.method == 'PATCH' ? answer.future : http.Response(jsonEncode({'invites': []}), 200)),
+    );
+    phoneSize(tester);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: Scaffold(body: ProfileScreen(store: store))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relationship'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // The answer comes in while the page is still closing.
+    answer.complete(http.Response('{}', 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Date of birth'), findsOneWidget);
   });
 
   testWidgets('Profile: log out goes back to login', (tester) async {

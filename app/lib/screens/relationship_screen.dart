@@ -31,7 +31,8 @@ class _RelationshipScreenState extends State<RelationshipScreen> {
     });
     try {
       await SyncService(store).saveMembershipRelationship(_relationship!);
-      if (mounted) Navigator.pop(context);
+      // Back may already be closing this page; a second pop would close the one under it.
+      if (mounted && ModalRoute.of(context)!.isCurrent) Navigator.pop(context);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {

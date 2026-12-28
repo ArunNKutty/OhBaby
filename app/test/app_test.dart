@@ -35,6 +35,33 @@ Future<void> waitOutSnackBar(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('Today: the baby header shrinks and stays as the day scrolls, at large text too', (tester) async {
+    phoneSize(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final store = await newStore();
+    for (var i = 1; i <= 12; i++) {
+      await store.upsert(entry(EntryType.bottle, testNow.subtract(Duration(minutes: i * 30)), ml: 60));
+    }
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpAndSettle();
+    final name = find.text('Bea');
+    final age = find.text('6 weeks old');
+    expect(find.text('Oh baby baby!'), findsNothing);
+    final bigName = tester.getSize(name).height;
+    expect(age, findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(age, findsNothing);
+    expect(tester.getSize(name).height, lessThan(bigName));
+    expect(tester.getTopLeft(name).dy, inInclusiveRange(0, 40));
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 2000));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(name).height, bigName);
+  });
+
   testWidgets('Today: add a bottle from "Add an entry"', (tester) async {
     final store = await newStore();
     await pumpApp(tester, store);

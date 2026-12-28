@@ -55,4 +55,9 @@ bool syncLeftAccountUnknown(FeedingStore store) =>
 
 bool showsBabyStep(OnboardingKind kind) => kind != OnboardingKind.inviteNewUser;
 
-int onboardingStepCount(OnboardingKind kind) => showsBabyStep(kind) ? 4 : 3;
+/// After the welcome (0) and what the app does (1).
+const accountStep = 2;
+const relationshipStep = 3;
+const babyStep = 4;
+
+int onboardingStepCount(OnboardingKind kind) => showsBabyStep(kind) ? 5 : 4;

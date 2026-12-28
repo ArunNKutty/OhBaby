@@ -290,7 +290,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           final restored = await recoverSession(context, store, SessionRecovery(store));
                           if (restored && mounted) setState(() => _familyRevision++);
                         },
-                        child: const Text('Sign in again'),
+                        child: const Text('Sign in'),
                       )
                     else ...[
                       FilledButton(onPressed: _signOut, child: const Text('Log out')),

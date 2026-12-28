@@ -653,6 +653,13 @@ void main() {
     expect(store.babyId, isNot('owners-baby'));
   });
 
+  test('the relationship to the old baby does not carry over to the next', () async {
+    final store = await newStore();
+    expect(store.membershipRelationship, 'Dad');
+    await store.switchBaby('owners-baby', 'Bea', team: true);
+    expect(store.membershipRelationship, isEmpty);
+  });
+
   testWidgets('the village card shows until someone is invited', (tester) async {
     phoneSize(tester);
     final store = await newStore();

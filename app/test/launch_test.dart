@@ -106,6 +106,24 @@ void main() {
     expect(readTabValue('googleReturn'), 'login');
   });
 
+  for (final (answers, opens) in [(true, 'the log'), (false, 'setup')]) {
+    testWidgets('signed in with no baby here, and a sync that ${answers ? 'finds one' : 'hangs'}, opens $opens', (tester) async {
+      final store = await newStore(onboardingComplete: false);
+      store.performSync = () async {
+        await Future<void>.delayed(Duration(seconds: answers ? 1 : 60));
+        if (answers) await store.markOnboardingComplete();
+      };
+      await tester.pumpWidget(BabyFeedTrackerApp(store: store));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SplashScreen), findsOneWidget);
+      await tester.pump(Duration(milliseconds: answers ? 600 : 2600));
+      await tester.pumpAndSettle();
+      expect(find.byType(MainShell), answers ? findsOneWidget : findsNothing);
+      expect(find.byType(OnboardingFlow), answers ? findsNothing : findsOneWidget);
+      await tester.pump(const Duration(seconds: 60));
+    });
+  }
+
   testWidgets('splash waits for on-device storage before choosing', (tester) async {
     final store = FeedingStore(storageReady: false);
     await store.load();

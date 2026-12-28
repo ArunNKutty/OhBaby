@@ -208,6 +208,16 @@ void main() {
     expect(tester.getRect(find.text('Save')).bottom, lessThanOrEqualTo(190));
   });
 
+  testWidgets('the whole amount box opens the field', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    final box = find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField));
+    expect(tester.getSize(box).height, greaterThanOrEqualTo(40));
+    await tester.tapAt(tester.getRect(box).topLeft + const Offset(4, 4));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets('bottle: a new one still asks for the date', (tester) async {
     final store = await newStore();
     await openSheet(tester, BottleSheet(store: store));

@@ -282,8 +282,6 @@ class _AmountStepperState extends State<AmountStepper> {
         Container(
           width: 92,
           margin: const EdgeInsets.only(right: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(12)),
           child: TextField(
             controller: _text,
             focusNode: _focus,
@@ -294,10 +292,12 @@ class _AmountStepperState extends State<AmountStepper> {
             inputFormatters: [_wholeMl, LengthLimitingTextInputFormatter(7)],
             decoration: InputDecoration(
               isDense: true,
-              border: InputBorder.none,
+              filled: true,
+              fillColor: c.pill,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               suffixText: 'ml',
               suffixStyle: TextStyle(fontSize: 15, color: c.muted),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             ),
             onChanged: _typed,
             onSubmitted: _commit,

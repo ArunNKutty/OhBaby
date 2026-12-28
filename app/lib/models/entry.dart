@@ -134,6 +134,9 @@ class Entry {
 
   Duration get pumpDuration => type == EntryType.pump ? _window : Duration.zero;
 
+  /// Zero for a routine logged without a timer.
+  Duration get routineDuration => type == EntryType.routine ? _window : Duration.zero;
+
   Duration get _window {
     final window = end.difference(start);
     return window.isNegative ? Duration.zero : window;

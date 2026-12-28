@@ -85,60 +85,81 @@ void main() {
   });
 
   group('trends', () {
-    // Monday 5 to Sunday 11 October is last week; this week began Monday 12.
+    // Tuesday 13 October: the last 7 days are 7 to 13, the 7 before 30 September to 6 October.
     final today = testNow;
-    final thisWeek = startOfWeek(today);
-    final all = [
-      // Last week: 300 ml formula on two days → 600 over 7 days.
-      entry(EntryType.bottle, DateTime(2026, 10, 6, 9), ml: 300),
-      entry(EntryType.bottle, DateTime(2026, 10, 8, 9), ml: 300),
-      // This week: Monday 280 ml. Today's 999 ml must not count yet.
-      entry(EntryType.bottle, DateTime(2026, 10, 12, 9), ml: 280),
-      entry(EntryType.bottle, DateTime(2026, 10, 13, 9), ml: 999),
-      entry(EntryType.diaper, DateTime(2026, 10, 12, 10), diaper: DiaperKind.wet),
-      entry(EntryType.routine, DateTime(2026, 10, 12, 18), title: 'Bath'),
-      entry(EntryType.routine, DateTime(2026, 10, 7, 18), title: 'Bath'),
-      entry(EntryType.routine, DateTime(2026, 10, 9, 18), title: 'Bath'),
-      entry(EntryType.routine, DateTime(2026, 10, 9, 10), title: 'Tummy time'),
-    ];
+    final start = DateTime(2026, 10, 7);
+    DateTime at(int day, [int hour = 9, int month = 10]) => DateTime(2026, month, day, hour);
+    TrendCard find(List<Entry> all, String title, {DateTime? from}) =>
+        trendCards(all, from ?? start, today).firstWhere((c) => c.title == title);
 
     test('the average leaves today out until it is over', () {
-      expect(countedDays(thisWeek, Period.week, today), 1);
-      expect(averagePerDay(all, Metric.formula, thisWeek, Period.week, today), 280);
-      expect(averagePerDay(all, Metric.formula, Period.week.shift(thisWeek, -1), Period.week, today), closeTo(600 / 7, 0.01));
+      final all = [
+        entry(EntryType.bottle, at(30, 9, 9), ml: 700),
+        entry(EntryType.bottle, at(7), ml: 300),
+        entry(EntryType.bottle, at(12), ml: 420),
+        entry(EntryType.bottle, at(13), ml: 999),
+      ];
+      final card = find(all, 'Formula');
+      expect(card.value, '120 ml a day');
+      expect(card.change, 'Up 20% on the 7 days before');
+      expect(card.behind, 'the average of 120 ml a day');
+      expect([for (final (day, value) in card.days) (day.day, value)],
+          [(12, '420 ml'), (11, '0 ml'), (10, '0 ml'), (9, '0 ml'), (8, '0 ml'), (7, '300 ml')]);
+      final earlier = find(all, 'Formula', from: DateTime(2026, 9, 30));
+      expect(earlier.value, '100 ml a day');
+      expect(earlier.days, hasLength(7));
+      expect(earlier.change, 'Nothing logged in the 7 days before');
     });
 
-    test('months use their own length', () {
-      final sept = DateTime(2026, 9);
-      expect(Period.month.endOf(sept), DateTime(2026, 10));
-      expect(countedDays(sept, Period.month, today), 30);
-      expect(countedDays(DateTime(2026, 2), Period.month, today), 28);
-      expect(Period.month.startOf(today), DateTime(2026, 10));
+    test('days before the first log do not thin out the average, nor does a backdated vaccine', () {
+      final all = [
+        entry(EntryType.other, at(1, 9, 9), title: 'Vaccine', value: 'BCG'),
+        entry(EntryType.diaper, at(11), diaper: DiaperKind.wet),
+        entry(EntryType.diaper, at(12), diaper: DiaperKind.wet),
+        entry(EntryType.diaper, at(12, 10), diaper: DiaperKind.dirty),
+      ];
+      final card = find(all, 'Diapers');
+      expect(card.value, '1.5 a day');
+      expect(card.days, hasLength(2));
+      expect(card.change, 'Nothing logged in the 7 days before');
+    });
+
+    test('on the first day there is no average yet', () {
+      final card = find([entry(EntryType.bottle, at(13), ml: 90)], 'Formula');
+      expect((card.value, card.change, card.days.length), ('–', 'No full day logged yet', 0));
+    });
+
+    test('a tiny amount never averages to zero', () {
+      final all = [entry(EntryType.diaper, at(7), diaper: DiaperKind.wet), entry(EntryType.pump, at(8), ml: 2)];
+      expect(find(all, 'Pumped').value, '<1 ml a day');
+    });
+
+    test('routines: timed ones by time a day, others by count, compared per day', () {
+      final all = [
+        entry(EntryType.routine, at(1), title: 'Bath'),
+        for (final day in [30, 1, 2, 3, 4, 5, 6])
+          entry(EntryType.routine, at(day, 13, day == 30 ? 9 : 10), title: 'Sleep', length: const Duration(hours: 2)),
+        for (final day in [7, 8, 9, 10, 11, 12]) entry(EntryType.routine, at(day, 13), title: 'Sleep', length: const Duration(hours: 2)),
+        entry(EntryType.routine, at(8), title: 'Bath'),
+        entry(EntryType.routine, at(10), title: 'Bath'),
+        entry(EntryType.routine, at(13), title: 'Bath'),
+        entry(EntryType.routine, at(13), title: 'Walk or outdoor time'),
+      ];
+      final cards = trendCards(all, start, today);
+      expect([for (final c in cards.skip(5)) c.title], ['Sleep', 'Bath'], reason: 'a routine first done today waits until tomorrow');
+      final [sleep, bath] = cards.skip(5).toList();
+      // 6 finished days of 2 h against 7: the same each day, not fewer.
+      expect((sleep.value, sleep.change), ('2 h a day', 'Same as the 7 days before'));
+      expect((bath.value, bath.behind), ('2 times', '2 times in 6 days'));
+      expect(bath.days[2], (DateTime(2026, 10, 10), '1 time'));
     });
 
     test('change labels', () {
-      expect(changeLabel(290, 281, Period.week), 'Up 3% on last week');
-      expect(changeLabel(59, 60.2, Period.week), 'Down 2% on last week');
-      expect(changeLabel(6, 6, Period.month), 'Same as last month');
-      expect(changeLabel(5, 0, Period.week), 'New this week');
-      expect(changeLabel(0, 0, Period.week), 'Same as last week');
-    });
-
-    test('series covers the last periods, oldest first', () {
-      final s = series(all, Metric.formula, thisWeek, Period.week, 8, today);
-      expect(s, hasLength(8));
-      expect(s.last.start, thisWeek);
-      expect(s.first.start, DateTime(2026, 8, 24));
-      expect(s.last.value, 280);
-    });
-
-    test('routines this week so far against all of last week', () {
-      final counts = routineCounts(all, thisWeek, Period.week);
-      expect(counts.first.title, 'Bath');
-      expect(counts.first.thisPeriod, 1);
-      expect(counts.first.lastPeriod, 2);
-      expect(counts[1].title, 'Tummy time');
-      expect(counts[1].thisPeriod, 0);
+      expect(changeLabel(290, 281), 'Up 3% on the 7 days before');
+      expect(changeLabel(59, 60.2), 'Down 2% on the 7 days before');
+      expect(changeLabel(6, 6), 'Same as the 7 days before');
+      expect(changeLabel(5, 0), 'New, none in the 7 days before');
+      expect(changeLabel(0, 0), 'Same as the 7 days before');
     });
 
     test('measurements: latest reading and change since the one before', () {
@@ -164,11 +185,10 @@ void main() {
       expect([for (final m in readings) (m.unit, m.change)], [('lb', null), ('kg', null)]);
     });
 
-    test('each day, newest first, up to today', () {
-      final rows = dayRows(all, thisWeek, Period.week, today);
-      expect([for (final r in rows) r.day.day], [13, 12]);
-      expect(rows.last.totals.formulaMl, 280);
-      expect(rows.last.totals.diapers, 1);
+    test('each of the 7 days, newest first, with today', () {
+      final rows = dayRows([entry(EntryType.bottle, at(12), ml: 280)], start);
+      expect([for (final r in rows) r.day.day], [13, 12, 11, 10, 9, 8, 7]);
+      expect(rows[1].totals.formulaMl, 280);
     });
   });
 

@@ -2,12 +2,6 @@ import 'entry.dart';
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-/// Monday of the week containing [d].
-DateTime startOfWeek(DateTime d) {
-  final day = dateOnly(d);
-  return day.subtract(Duration(days: day.weekday - DateTime.monday));
-}
-
 bool isSameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
 /// "3 days old", "5 weeks old", "1 month old", "2 years old".
@@ -25,23 +19,10 @@ String ageLabel(DateTime birth, DateTime now) {
   return n(months ~/ 12, 'year');
 }
 
-enum Period {
-  week('week'),
-  month('month');
+DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
 
-  const Period(this.noun);
-
-  final String noun;
-
-  /// First day of the period containing [d].
-  DateTime startOf(DateTime d) => this == week ? startOfWeek(d) : DateTime(d.year, d.month);
-
-  /// [start] moved by [n] periods (negative goes back).
-  DateTime shift(DateTime start, int n) =>
-      this == week ? DateTime(start.year, start.month, start.day + 7 * n) : DateTime(start.year, start.month + n);
-
-  DateTime endOf(DateTime start) => shift(start, 1);
-}
+/// How many days Trends looks at, and compares with the same number before.
+const trendDays = 7;
 
 /// Entries that started on [day], earliest first.
 List<Entry> entriesOnDay(Iterable<Entry> all, DateTime day) =>
@@ -126,115 +107,121 @@ class Totals {
   }
 }
 
-/// The rows under "Average per day".
-enum Metric {
-  breastfeeding('Breastfeeding'),
-  formula('Formula'),
-  breastMilk('Breast milk by bottle'),
-  pumped('Pumped'),
-  diapers('Diapers');
-
-  const Metric(this.label);
-
-  final String label;
-
-  EntryType get type => switch (this) {
-        breastfeeding => EntryType.breast,
-        formula => EntryType.bottle,
-        breastMilk => EntryType.breastMilk,
-        pumped => EntryType.pump,
-        diapers => EntryType.diaper,
-      };
-
-  /// Minutes for breastfeeding, ml for bottles and pumping, a count for diapers.
-  double of(Totals t) => switch (this) {
-        breastfeeding => t.breast.inSeconds / 60,
-        formula => t.formulaMl.toDouble(),
-        breastMilk => t.breastMilkMl.toDouble(),
-        pumped => t.pumpedMl.toDouble(),
-        diapers => t.diapers.toDouble(),
-      };
-
-  /// "59 m", "290 ml", "6 a day".
-  String format(double v) => switch (this) {
-        breastfeeding => formatDuration(Duration(seconds: (v * 60).round())),
-        diapers => '${v.round()} a day',
-        _ => '${v.round()} ml',
-      };
-
-  /// The value alone, for chart lists: "59 m", "290 ml", "6".
-  String formatShort(double v) => this == diapers ? '${v.round()}' : format(v);
-}
-
-/// Days of a period that count towards its average: every day once it's over,
-/// and only the finished days of the current one ("Today is added once it's over").
-int countedDays(DateTime start, Period p, DateTime today) {
-  final end = p.endOf(start);
-  final until = end.isAfter(dateOnly(today)) ? dateOnly(today) : end;
-  var days = 0;
-  // Counted by calendar day, so a clock change in the period does not skew it.
-  for (var d = start; d.isBefore(until); d = DateTime(d.year, d.month, d.day + 1)) {
-    days++;
-  }
-  return days;
-}
-
-/// Average per day of [metric] over the counted days of the period at [start].
-double averagePerDay(Iterable<Entry> all, Metric metric, DateTime start, Period p, DateTime today) {
-  final days = countedDays(start, p, today);
-  if (days == 0) return 0;
-  final until = DateTime(start.year, start.month, start.day + days);
-  return metric.of(Totals.of(entriesBetween(all, start, until))) / days;
-}
-
-/// "Up 3% on last week", "Down 2% on last month", "Same as last week", "New this week".
-String changeLabel(double current, double previous, Period p) {
-  if (previous <= 0) return current > 0 ? 'New this ${p.noun}' : 'Same as last ${p.noun}';
-  final pct = ((current - previous) / previous * 100).round();
-  if (pct == 0) return 'Same as last ${p.noun}';
-  return pct > 0 ? 'Up $pct% on last ${p.noun}' : 'Down ${-pct}% on last ${p.noun}';
-}
-
-class PeriodValue {
-  const PeriodValue(this.start, this.value);
-
-  final DateTime start;
-  final double value;
-}
-
-/// Averages for the [count] periods ending with the one at [lastStart], oldest first.
-List<PeriodValue> series(Iterable<Entry> all, Metric metric, DateTime lastStart, Period p, int count, DateTime today) => [
-      for (var i = count - 1; i >= 0; i--)
-        PeriodValue(p.shift(lastStart, -i), averagePerDay(all, metric, p.shift(lastStart, -i), p, today)),
+/// The finished days among the [trendDays] from [start], leaving out those before
+/// [first], when nothing was logged yet.
+List<DateTime> countedDays(DateTime start, DateTime? first, DateTime now) => [
+      if (first != null)
+        for (var i = 0; i < trendDays; i++)
+          if (addDays(start, i) case final day when !day.isBefore(first) && day.isBefore(dateOnly(now))) day,
     ];
 
-class RoutineCount {
-  const RoutineCount(this.title, this.thisPeriod, this.lastPeriod);
-
-  final String title;
-  final int thisPeriod;
-  final int lastPeriod;
+/// "Up 3% on the 7 days before", "Same as the 7 days before".
+String changeLabel(double current, double previous) {
+  if (previous <= 0) return current > 0 ? 'New, none in the 7 days before' : 'Same as the 7 days before';
+  final pct = ((current - previous) / previous * 100).round();
+  if (pct == 0) return 'Same as the 7 days before';
+  return '${pct > 0 ? 'Up' : 'Down'} ${pct.abs()}% on the 7 days before';
 }
 
-/// Routines done in the period at [start] so far, against the whole previous period.
-List<RoutineCount> routineCounts(Iterable<Entry> all, DateTime start, Period p) {
-  final routines = all.where((e) => e.type == EntryType.routine);
-  Map<String, int> count(Iterable<Entry> list) {
-    final out = <String, int>{};
-    for (final e in list) {
-      out[e.title] = (out[e.title] ?? 0) + 1;
-    }
-    return out;
+/// One small card on Trends.
+class TrendCard {
+  const TrendCard({required this.type, required this.title, required this.value, required this.change, required this.behind, required this.days});
+
+  final EntryType type;
+  final String title;
+
+  /// "360 ml a day", "3 times", or "–" before a day is over.
+  final String value;
+
+  /// Against the 7 days before.
+  final String change;
+
+  /// What [days] add up to: "the average of 360 ml a day".
+  final String behind;
+
+  /// Each counted day with its value, newest first.
+  final List<(DateTime, String)> days;
+
+  /// What a closed card is remembered by. A routine may be named "Diapers" too.
+  String get id => '${type.name}:$title';
+}
+
+/// The cards for the 7 days from [start]: feeds, pumping and diapers always, then
+/// the routines done in those days or the 7 before, most frequent first.
+List<TrendCard> trendCards(Iterable<Entry> all, DateTime start, DateTime now) {
+  // A vaccine or weight dated back to birth must not thin out the averages.
+  DateTime? first;
+  for (final e in all) {
+    if (e.type != EntryType.other && (first == null || e.start.isBefore(first))) first = e.start;
+  }
+  if (first != null) first = dateOnly(first);
+  final days = countedDays(start, first, now);
+  final before = countedDays(addDays(start, -trendDays), first, now);
+  final recent = entriesBetween(all, addDays(start, -trendDays), addDays(start, trendDays));
+  final byDay = {for (final d in [...before, ...days]) d: entriesOnDay(recent, d)};
+
+  TrendCard card(EntryType type, String title, double Function(List<Entry>) of, String Function(double) format, {bool perDay = true}) {
+    double sum(List<DateTime> list) => list.fold(0, (total, d) => total + of(byDay[d]!));
+    // Always compared per day: the last 7 days have only 6 finished ones.
+    final average = days.isEmpty ? 0.0 : sum(days) / days.length;
+    final value = perDay ? '${format(average)} a day' : format(sum(days));
+    return TrendCard(
+      type: type,
+      title: title,
+      value: days.isEmpty ? '–' : value,
+      change: days.isEmpty
+          ? 'No full day logged yet'
+          : before.isEmpty
+              ? 'Nothing logged in the 7 days before'
+              : changeLabel(average, sum(before) / before.length),
+      behind: perDay ? 'the average of $value' : '$value in ${days.length} ${days.length == 1 ? 'day' : 'days'}',
+      days: [for (final d in days.reversed) (d, format(of(byDay[d]!)))],
+    );
   }
 
-  final now = count(entriesBetween(routines, start, p.endOf(start)));
-  final before = count(entriesBetween(routines, p.shift(start, -1), start));
-  final titles = {...now.keys, ...before.keys}.toList()
+  // "<1" rather than "0" for something that was logged.
+  String whole(double v) => v > 0 && v.round() == 0 ? '<1' : '${v.round()}';
+  String ml(double v) => '${whole(v)} ml';
+  String minutes(double v) => v.round() == 0 ? '${whole(v)} m' : formatDuration(Duration(minutes: v.round()));
+  String count(double v) => v.toStringAsFixed(1).replaceFirst('.0', '');
+  String times(double v) => '${v.round()} ${v.round() == 1 ? 'time' : 'times'}';
+
+  final uses = <String, int>{};
+  for (final e in byDay.values.expand((list) => list)) {
+    if (e.type == EntryType.routine) uses[e.heading] = (uses[e.heading] ?? 0) + 1;
+  }
+  final routines = uses.keys.toList()
     ..sort((a, b) {
-      final byUse = ((now[b] ?? 0) + (before[b] ?? 0)).compareTo((now[a] ?? 0) + (before[a] ?? 0));
+      final byUse = uses[b]!.compareTo(uses[a]!);
       return byUse != 0 ? byUse : a.compareTo(b);
     });
-  return [for (final t in titles) RoutineCount(t, now[t] ?? 0, before[t] ?? 0)];
+  final timed = {
+    for (final e in all)
+      if (e.routineDuration > Duration.zero) e.heading,
+  };
+  return [
+    card(EntryType.breast, 'Breastfeeding', (l) => Totals.of(l).breast.inSeconds / 60, minutes),
+    card(EntryType.bottle, 'Formula', (l) => Totals.of(l).formulaMl.toDouble(), ml),
+    card(EntryType.breastMilk, 'Breast milk by bottle', (l) => Totals.of(l).breastMilkMl.toDouble(), ml),
+    card(EntryType.pump, 'Pumped', (l) => Totals.of(l).pumpedMl.toDouble(), ml),
+    card(EntryType.diaper, 'Diapers', (l) => Totals.of(l).diapers.toDouble(), count),
+    for (final title in routines)
+      if (timed.contains(title))
+        card(
+          EntryType.routine,
+          title,
+          (l) => l.where((e) => e.heading == title).fold(0, (total, e) => total + e.routineDuration.inSeconds / 60),
+          minutes,
+        )
+      else
+        card(
+          EntryType.routine,
+          title,
+          (l) => l.where((e) => e.type == EntryType.routine && e.heading == title).length.toDouble(),
+          times,
+          perDay: false,
+        ),
+  ];
 }
 
 class Reading {
@@ -320,15 +307,10 @@ class DayRow {
   final Totals totals;
 }
 
-/// One row per day of the period at [start] up to [today], newest first.
-List<DayRow> dayRows(Iterable<Entry> all, DateTime start, Period p, DateTime today) {
-  final end = p.endOf(start);
-  final rows = <DayRow>[];
-  for (var d = start; d.isBefore(end) && !d.isAfter(dateOnly(today)); d = DateTime(d.year, d.month, d.day + 1)) {
-    rows.add(DayRow(d, entriesOnDay(all, d)));
-  }
-  return rows.reversed.toList();
-}
+/// One row per day of the 7 from [start], newest first.
+List<DayRow> dayRows(Iterable<Entry> all, DateTime start) => [
+      for (var i = trendDays - 1; i >= 0; i--) DayRow(addDays(start, i), entriesOnDay(all, addDays(start, i))),
+    ];
 
 /// "1h 6m", "59m", "0m" for tight rows.
 String formatCompact(Duration d) {

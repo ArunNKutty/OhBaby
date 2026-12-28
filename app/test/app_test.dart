@@ -497,26 +497,66 @@ void main() {
     expect(find.textContaining('Formula 150 ml'), findsOneWidget);
   });
 
-  testWidgets('Trends: averages, and a day opens in a drawer', (tester) async {
+  testWidgets('Trends: a card lists its days, closes, and comes back from a list that scrolls', (tester) async {
     final store = await newStore();
-    await store.upsert(entry(EntryType.bottle, DateTime(2026, 10, 12, 9), ml: 280));
-    await store.upsert(entry(EntryType.routine, DateTime(2026, 10, 12, 18), title: 'Bath'));
+    await store.upsert(entry(EntryType.bottle, DateTime(2026, 10, 11, 9), ml: 280));
+    await store.upsert(entry(EntryType.bottle, DateTime(2026, 10, 12, 9), ml: 320));
     await store.upsert(entry(EntryType.other, DateTime(2026, 10, 12, 9), title: 'Weight', value: '4.87', unit: 'kg'));
+    for (final routine in ['Bath', 'Sleep', 'Tummy time', 'Story time', 'Play time', 'Nail trim']) {
+      await store.upsert(entry(EntryType.routine, DateTime(2026, 10, 12, 18), title: routine));
+    }
     await pumpApp(tester, store);
     await tester.tap(find.text('Trends'));
     await tester.pumpAndSettle();
-    expect(find.text('This week'), findsOneWidget);
-    expect(find.text('280 ml'), findsOneWidget);
-    expect(find.text('New this week'), findsWidgets);
-    await tester.scrollUntilVisible(find.text('4.87 kg'), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Bath'), findsOneWidget);
-    expect(find.text('4.87 kg'), findsOneWidget);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    expect(find.text('Last 7 days'), findsOneWidget);
+    expect(find.text('Month'), findsNothing);
+    await tester.tap(find.text('300 ml a day'));
+    await tester.pumpAndSettle();
+    expect(find.text('Each day behind the average of 300 ml a day'), findsOneWidget);
+    expect(find.text('Mon 12 Oct'), findsOneWidget);
+    expect(find.text('Tue 13 Oct'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Month'));
+    final page = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byTooltip('Close Diapers'), 100, scrollable: page);
+    await tester.tap(find.byTooltip('Close Diapers'));
     await tester.pumpAndSettle();
-    expect(find.text('This month'), findsOneWidget);
+    expect(find.text('Diapers'), findsNothing);
+    for (final card in trendCards(store.entries, DateTime(2026, 10, 7), testNow)) {
+      await store.setTrendClosed(card.id, true);
+    }
+    tester.view.physicalSize = const Size(1170, 1500);
+    await tester.pumpAndSettle();
+    await tester.drag(page, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+    expect(find.text('Weight'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Add a card (11)'), 100, scrollable: page);
+    await tester.tap(find.text('Add a card (11)'));
+    await tester.pumpAndSettle();
+    final last = find.text('Tummy time');
+    await tester.scrollUntilVisible(last, 100, scrollable: find.byType(Scrollable).last);
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('Add a card (10)'), findsOneWidget);
+    expect(find.byTooltip('Close Tummy time'), findsOneWidget);
+  });
+
+  testWidgets('Trends: earlier days, and a day opens in a drawer', (tester) async {
+    final store = await newStore();
+    await pumpApp(tester, store);
+    await tester.tap(find.text('Trends'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your patterns will show up here'), findsOneWidget);
+    await store.upsert(entry(EntryType.bottle, DateTime(2026, 10, 12, 9), ml: 280));
+    await store.upsert(entry(EntryType.routine, DateTime(2026, 10, 12, 18), title: 'Bath'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Previous 7 days'));
+    await tester.pumpAndSettle();
+    expect(find.text('7 days to 6 Oct'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next 7 days'));
+    await tester.pumpAndSettle();
+    expect(find.text('Last 7 days'), findsOneWidget);
 
     // The "Each day" row for Monday 12 October.
     final monday = find.text('12 Oct');

@@ -29,7 +29,7 @@ Appointment visit(String id, DateTime start, {String title = '2-month check-up',
 
 Future<void> pumpApp(WidgetTester tester, FeedingStore store) async {
   phoneSize(tester);
-  await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+  await tester.pumpWidget(BabyFeedTrackerApp(store: store));
   await tester.pumpAndSettle();
 }
 

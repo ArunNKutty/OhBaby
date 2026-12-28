@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/data/feeding_store.dart';
+import 'package:baby_feed_tracker/data/memory_repository.dart';
 import 'package:baby_feed_tracker/main.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'helpers.dart';
@@ -23,20 +24,17 @@ ApiClient firebaseOff() => ApiClient(
     );
 
 void main() {
-  testWidgets('splash stays for 3 seconds, then login when signed out', (tester) async {
+  testWidgets('launch goes straight to login when signed out', (tester) async {
     final store = FeedingStore();
     await store.load();
     store.api = firebaseOff();
 
     await tester.pumpWidget(BabyFeedTrackerApp(store: store));
-    expect(find.byType(SplashScreen), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(find.byType(SplashScreen), findsOneWidget);
-    expect(find.byType(OnboardingFlow), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pumpAndSettle();
+    // Only the fade: no wait on top of loading.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(find.byType(SplashScreen), findsNothing);
     expect(find.byType(OnboardingFlow), findsOneWidget);
     expect(find.byType(MainShell), findsNothing);
     expect(find.text('Get started'), findsOneWidget);
@@ -45,7 +43,7 @@ void main() {
   testWidgets('splash goes to the log when a session is saved', (tester) async {
     final store = await newStore();
     store.api = firebaseOff();
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pumpAndSettle();
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.byType(OnboardingFlow), findsNothing);
@@ -109,11 +107,41 @@ void main() {
     expect(readTabValue('googleReturn'), 'login');
   });
 
+  for (final (answers, opens) in [(true, 'the log'), (false, 'setup')]) {
+    testWidgets('signed in with no baby here, and a launch sync that ${answers ? 'finds one' : 'hangs'}, opens $opens', (tester) async {
+      final saved = MemoryFeedingRepository();
+      await FeedingStore(repository: saved).rememberSession(accessToken: 'a', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+      final store = FeedingStore(storageReady: false);
+      var syncs = 0;
+      store.performSync = () async {
+        syncs++;
+        store.setSyncing(true);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (answers) await store.adoptBaby('baby-1', 'Bea', birthDate: '2026-09-01');
+        await Future<void>.delayed(const Duration(seconds: 60));
+        store.setSyncing(false);
+      };
+      await tester.pumpWidget(BabyFeedTrackerApp(store: store));
+      unawaited(store.attachPersistentStorage(() async => saved));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.byType(SplashScreen), findsOneWidget);
+      // Opens as soon as the baby is there, or after 3 seconds.
+      for (var i = 0; i < (answers ? 6 : 26); i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(MainShell), answers ? findsOneWidget : findsNothing);
+      expect(find.byType(OnboardingFlow), answers ? findsNothing : findsOneWidget);
+      expect(syncs, 1);
+      await tester.pump(const Duration(seconds: 61));
+    });
+  }
+
   testWidgets('splash waits for on-device storage before choosing', (tester) async {
     final store = FeedingStore(storageReady: false);
     await store.load();
 
-    await tester.pumpWidget(BabyFeedTrackerApp(store: store, splashDuration: Duration.zero));
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
     await tester.pump(const Duration(seconds: 5));
     expect(find.byType(SplashScreen), findsOneWidget);
 

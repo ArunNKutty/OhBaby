@@ -81,6 +81,15 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 2000));
     await tester.pumpAndSettle();
     expect(tester.getSize(name).height, bigName);
+
+    // Trends has the same header.
+    await tester.tap(find.text('Trends').last);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(name).height, bigName);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(age, findsNothing);
+    expect(tester.getTopLeft(name).dy, inInclusiveRange(0, 40));
   });
 
   testWidgets('Today: add a bottle from "Add an entry"', (tester) async {
@@ -520,6 +529,7 @@ void main() {
 
     final page = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.byTooltip('Close Diapers'), 100, scrollable: page);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close Diapers'));
     await tester.pumpAndSettle();
     expect(find.text('Diapers'), findsNothing);
@@ -532,10 +542,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Weight'), findsNothing);
     await tester.scrollUntilVisible(find.text('Add a card (11)'), 100, scrollable: page);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add a card (11)'));
     await tester.pumpAndSettle();
     final last = find.text('Tummy time');
     await tester.scrollUntilVisible(last, 100, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
     await tester.tap(last);
     await tester.pumpAndSettle();
     expect(find.text('Add a card (10)'), findsOneWidget);

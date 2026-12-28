@@ -137,7 +137,7 @@ class _MainShellState extends State<MainShell> {
                     onOpenCalendar: () => setState(() => _tab = 2),
                     onOpenProfile: () => setState(() => _tab = 3),
                   ),
-                  TrendsScreen(store: widget.store, onOpenDay: _openDay),
+                  TrendsScreen(store: widget.store, onOpenDay: _openDay, onOpenProfile: () => setState(() => _tab = 3)),
                   CalendarScreen(store: widget.store),
                   ProfileScreen(store: widget.store, active: _tab == 3),
                 ],

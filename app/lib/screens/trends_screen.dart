@@ -7,14 +7,16 @@ import '../models/trends.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../sheets/presets.dart';
 import '../theme.dart';
+import '../widgets/baby_header.dart';
 import '../widgets/common.dart';
 import '../widgets/timeline.dart';
 
 class TrendsScreen extends StatefulWidget {
-  const TrendsScreen({super.key, required this.store, required this.onOpenDay});
+  const TrendsScreen({super.key, required this.store, required this.onOpenDay, required this.onOpenProfile});
 
   final FeedingStore store;
   final ValueChanged<DateTime> onOpenDay;
+  final VoidCallback onOpenProfile;
 
   @override
   State<TrendsScreen> createState() => _TrendsScreenState();
@@ -85,25 +87,41 @@ class _TrendsScreenState extends State<TrendsScreen> {
     final textTheme = Theme.of(context).textTheme;
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => ListView(
-        padding: const EdgeInsets.only(bottom: 40),
-        children: [
-          const AppHeader(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-            child: Text('Trends', style: textTheme.headlineLarge),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: store.entries.isEmpty ? _empty(context) : _content(context),
+      builder: (context, _) {
+        final birth = store.birthDate;
+        return CustomScrollView(
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: BabyHeader(
+                name: store.babyName,
+                age: birth == null ? '' : ageLabel(birth, store.now()),
+                photo: store.babyPhoto,
+                textScaler: MediaQuery.textScalerOf(context),
+                onTap: widget.onOpenProfile,
               ),
             ),
-          ),
-        ],
-      ),
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 40),
+              sliver: SliverList.list(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+                  child: Text('Trends', style: textTheme.headlineLarge),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: store.entries.isEmpty ? _empty(context) : _content(context),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+        );
+      },
     );
   }
 

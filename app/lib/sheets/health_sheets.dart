@@ -117,7 +117,7 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
       onClose: close,
       onSave: _save,
       children: [
-        TimeRow(label: 'Time', value: time, now: store.now(), onChanged: (t) => change(() => time = t)),
+        TimeRow(label: 'Time', value: time, now: store.now, onChanged: (t) => change(() => time = t)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
           child: Column(
@@ -254,7 +254,7 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
       onClose: close,
       onSave: _save,
       children: [
-        TimeRow(label: 'Time', value: time, now: store.now(), onChanged: (t) => change(() => time = t)),
+        TimeRow(label: 'Time', value: time, now: store.now, onChanged: (t) => change(() => time = t)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
           child: PresetChips(presets: measurementPresets, chosen: p?.title, onChoose: _choose),

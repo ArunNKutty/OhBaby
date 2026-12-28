@@ -127,6 +127,145 @@ void main() {
     expect(store.entries.map((e) => e.amountMl), containsAll([90, 2000]));
   });
 
+  /// Types [hour]:[minute] into the open time picker.
+  Future<void> pickTime(WidgetTester tester, String hour, String minute) async {
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+    await tester.enterText(fields.first, hour);
+    await tester.enterText(fields.last, minute);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('bottle: editing changes the time and keeps the day', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final store = await newStore();
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 10, 9), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsNothing);
+    await pickTime(tester, '22', '15');
+    await save(tester);
+    expect(store.entries.single.start, DateTime(2026, 10, 10, 22, 15));
+  });
+
+  testWidgets('bottle: a later time on one from today means the day before', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final store = await newStore();
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 13, 0, 10), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, '23', '50');
+    expect(find.text('Yesterday 23:50'), findsOneWidget);
+    // Picking again still starts from the bottle's own day.
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, '0', '20');
+    expect(find.text('Today 00:20'), findsOneWidget);
+  });
+
+  testWidgets('bottle: a time reached while the sheet was open stays today', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 13, 21), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    clock.advance(const Duration(minutes: 5));
+    await pickTime(tester, '21', '23');
+    await save(tester);
+    expect(store.entries.single.start, DateTime(2026, 10, 13, 21, 23));
+  });
+
+  testWidgets('sideways with the keyboard open, the amount stays in view and Save is a scroll away', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    tester.view.physicalSize = const Size(844 * 3, 390 * 3);
+    await tester.pumpAndSettle();
+    final amount = find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField));
+    await tester.scrollUntilVisible(amount, 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(amount);
+    await tester.pumpAndSettle();
+    await tester.tap(amount);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200 * 3);
+    await tester.pumpAndSettle();
+    final list = tester.getRect(find.byType(ListView));
+    final field = tester.getRect(amount);
+    expect(field.top >= list.top && field.bottom <= list.bottom, isTrue, reason: '$field in $list');
+    await tester.scrollUntilVisible(find.text('Save'), 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Save')).bottom, lessThanOrEqualTo(190));
+  });
+
+  testWidgets('sideways, a tap on Save that closes the keyboard still saves', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.enterText(find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField)), '90');
+    tester.view.physicalSize = const Size(844 * 3, 390 * 3);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200 * 3);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'), 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(find.text('Save')));
+    await tester.pump();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(store.entries.single.amountMl, 90);
+  });
+
+  testWidgets('the amount box grows with large phone text', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    final box = find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField));
+    final normal = tester.getSize(box).width;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(box).width, normal + 36);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the whole amount box opens the field', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    final box = find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField));
+    expect(tester.getSize(box).height, greaterThanOrEqualTo(40));
+    await tester.tapAt(tester.getRect(box).topLeft + const Offset(4, 4));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  testWidgets('bottle: a new one still asks for the date', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+  });
+
+  testWidgets('Save is at the bottom and stays above the keyboard', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    expect(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Save')).dy, inInclusiveRange(800, 844));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Save')).dy, inInclusiveRange(500, 544));
+  });
+
   testWidgets('pumping: per side adds up', (tester) async {
     final store = await newStore();
     await openSheet(tester, PumpSheet(store: store));
@@ -259,7 +398,8 @@ void main() {
           await tester.tap(find.text(v as String));
           await tester.pump();
         } else if (v is DateTime) {
-          tester.widget<TimeRow>(find.widgetWithText(TimeRow, field)).onChanged(v);
+          // The wide test font pushes a sleep's last rows below the visible part of the list.
+          tester.widget<TimeRow>(find.widgetWithText(TimeRow, field, skipOffstage: false)).onChanged(v);
           await tester.pump();
         } else {
           await typeTotal(tester, v as String);

@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -130,9 +133,18 @@ class _TodayScreenState extends State<TodayScreen> {
         final age = birth == null ? '' : ageLabel(birth, now);
         return Material(
             color: context.colors.bg,
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 120),
-              children: [
+            child: CustomScrollView(slivers: [
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _BabyHeader(
+                  name: store.babyName,
+                  age: age,
+                  photo: store.babyPhoto,
+                  textScaler: MediaQuery.textScalerOf(context),
+                  onTap: widget.onOpenProfile,
+                ),
+              ),
+              SliverList.list(children: [
                 ClipPath(
                   clipper: const _PanelCurve(),
                   child: Material(
@@ -142,29 +154,6 @@ class _TodayScreenState extends State<TodayScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const AppHeader(),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: widget.onOpenProfile,
-                              child: Row(
-                                children: [
-                                  BabyAvatar(photo: store.babyPhoto),
-                                  const SizedBox(width: 16),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(store.babyName, style: textTheme.headlineLarge, overflow: TextOverflow.ellipsis),
-                                        if (age.isNotEmpty) Text(age, style: textTheme.bodyMedium),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
                           if (store.canEdit && (birth == null || store.babyName == 'My baby'))
                             Padding(
                               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -240,7 +229,10 @@ class _TodayScreenState extends State<TodayScreen> {
                             children: [
                               Text('Timeline', style: textTheme.titleLarge),
                               const SizedBox(width: 10),
-                              Text(entries.length == 1 ? '1 entry' : '${entries.length} entries', style: textTheme.bodyMedium),
+                              Flexible(
+                                child: Text(entries.length == 1 ? '1 entry' : '${entries.length} entries',
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: textTheme.bodyMedium),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 12),
@@ -287,11 +279,100 @@ class _TodayScreenState extends State<TodayScreen> {
                       ),
                     ),
                   ),
-              ],
-            ));
+              ]),
+              // Clear of the add button.
+              const SliverToBoxAdapter(child: SizedBox(height: 120)),
+            ]));
       },
     );
   }
+}
+
+/// The baby's photo and name at the top of Today. They shrink into a bar that
+/// stays put as the day scrolls under it.
+class _BabyHeader extends SliverPersistentHeaderDelegate {
+  const _BabyHeader({required this.name, required this.age, required this.photo, required this.textScaler, required this.onTap});
+
+  final String name;
+  final String age;
+  final Uint8List? photo;
+  final TextScaler textScaler;
+  final VoidCallback onTap;
+
+  // Sizes are scaled here once, so the heights below match what is drawn.
+  double get _bigName => textScaler.scale(30);
+  double get _smallName => textScaler.scale(20);
+  double get _ageSize => textScaler.scale(14);
+
+  static const _nameLine = 1.25;
+  static const _ageLine = 1.45;
+
+  // Each drawn line rounds up to whole pixels, part way through the shrink too.
+  static const _slack = 2.0;
+
+  @override
+  double get maxExtent => 16 + max(72, (_bigName * _nameLine + _ageSize * _ageLine).ceilToDouble() + _slack) + 8;
+
+  @override
+  double get minExtent => 8 + max(40, (_smallName * _nameLine).ceilToDouble() + _slack) + 8;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final textTheme = Theme.of(context).textTheme;
+    final t = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    return Material(
+      color: context.colors.panel,
+      surfaceTintColor: Colors.transparent,
+      elevation: t == 1 ? 2 : 0,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, lerpDouble(16, 8, t)!, 20, 8),
+          child: Row(
+            children: [
+              BabyAvatar(photo: photo, size: lerpDouble(72, 40, t)!),
+              SizedBox(width: lerpDouble(16, 12, t)),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: textTheme.headlineLarge?.copyWith(fontSize: lerpDouble(_bigName, _smallName, t), height: _nameLine),
+                    ),
+                    if (age.isNotEmpty && t < 1)
+                      ClipRect(
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          heightFactor: 1 - t,
+                          child: Opacity(
+                            opacity: (1 - 2 * t).clamp(0.0, 1.0),
+                            child: Text(
+                              age,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textScaler: TextScaler.noScaling,
+                              style: textTheme.bodyMedium?.copyWith(fontSize: _ageSize, height: _ageLine),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_BabyHeader old) => true;
 }
 
 /// A bottom edge that dips in the middle.

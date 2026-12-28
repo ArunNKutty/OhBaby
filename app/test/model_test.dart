@@ -136,7 +136,7 @@ void main() {
 
     test('routines: timed ones by time a day, others by count, compared per day', () {
       final all = [
-        entry(EntryType.routine, at(1), title: 'Bath'),
+        entry(EntryType.routine, at(1), title: 'Bath', length: const Duration(minutes: 10)),
         for (final day in [30, 1, 2, 3, 4, 5, 6])
           entry(EntryType.routine, at(day, 13, day == 30 ? 9 : 10), title: 'Sleep', length: const Duration(hours: 2)),
         for (final day in [7, 8, 9, 10, 11, 12]) entry(EntryType.routine, at(day, 13), title: 'Sleep', length: const Duration(hours: 2)),

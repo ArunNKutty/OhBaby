@@ -113,7 +113,7 @@ Open `http://127.0.0.1:47219`. CanvasKit and the Nunito font are served with the
 
 `./scripts/mac-serve.sh` is the same one-process serve on port 47221, for a machine that already has Flutter and Go. It is not the public deploy.
 
-Log a feeding without an account. Today is empty until you add one. Swipe left to delete, then undo. The Week tab averages finished days in the current week.
+Log a feeding without an account. Today is empty until you add one. Swipe left to delete, then undo. Trends averages the finished days of the last 7.
 
 ## Sign in with Google (Firebase)
 

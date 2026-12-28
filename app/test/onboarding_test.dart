@@ -226,6 +226,14 @@ void main() {
     expect(store.babyPhoto, photo);
     expect(find.text('The photo could not be added.'), findsNothing);
     expect(find.text('Change photo'), findsOneWidget);
+    fails = true;
+    await tap(tester, 'Change photo');
+    await tap(tester, 'Choose another photo');
+    expect(find.text('The photo could not be added.'), findsOneWidget);
+    await tap(tester, 'Change photo');
+    await tap(tester, 'Remove photo');
+    expect(store.babyPhoto, isNull);
+    expect(find.text('The photo could not be added.'), findsNothing);
   });
 
   testWidgets('joining a family sends who they are, and a failed try can be repeated', (tester) async {

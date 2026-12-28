@@ -26,7 +26,11 @@ Future<void> chooseBabyPhoto(
         ),
       ),
     );
-    if (action == 'remove') return store.setBabyPhoto(null);
+    if (action == 'remove') {
+      await store.setBabyPhoto(null);
+      onResult(null);
+      return;
+    }
     if (action != 'pick') return;
   }
   try {

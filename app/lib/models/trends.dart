@@ -187,18 +187,17 @@ List<TrendCard> trendCards(Iterable<Entry> all, DateTime start, DateTime now) {
   String times(double v) => '${v.round()} ${v.round() == 1 ? 'time' : 'times'}';
 
   final uses = <String, int>{};
+  final timed = <String, int>{};
   for (final e in byDay.values.expand((list) => list)) {
-    if (e.type == EntryType.routine) uses[e.heading] = (uses[e.heading] ?? 0) + 1;
+    if (e.type != EntryType.routine) continue;
+    uses[e.heading] = (uses[e.heading] ?? 0) + 1;
+    if (e.routineDuration > Duration.zero) timed[e.heading] = (timed[e.heading] ?? 0) + 1;
   }
   final routines = uses.keys.toList()
     ..sort((a, b) {
       final byUse = uses[b]!.compareTo(uses[a]!);
       return byUse != 0 ? byUse : a.compareTo(b);
     });
-  final timed = {
-    for (final e in all)
-      if (e.routineDuration > Duration.zero) e.heading,
-  };
   return [
     card(EntryType.breast, 'Breastfeeding', (l) => Totals.of(l).breast.inSeconds / 60, minutes),
     card(EntryType.bottle, 'Formula', (l) => Totals.of(l).formulaMl.toDouble(), ml),
@@ -206,7 +205,8 @@ List<TrendCard> trendCards(Iterable<Entry> all, DateTime start, DateTime now) {
     card(EntryType.pump, 'Pumped', (l) => Totals.of(l).pumpedMl.toDouble(), ml),
     card(EntryType.diaper, 'Diapers', (l) => Totals.of(l).diapers.toDouble(), count),
     for (final title in routines)
-      if (timed.contains(title))
+      // Mostly timed: one bath with a length must not turn the others into 0 m.
+      if ((timed[title] ?? 0) * 2 > uses[title]!)
         card(
           EntryType.routine,
           title,

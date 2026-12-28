@@ -61,9 +61,14 @@ Future<void> deleteFirebaseAccount() async {
 /// Creates the Firebase account and sends a verification email. Session exchange waits until verified.
 Future<void> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
   await _init(config);
-  final cred =
-      await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email.trim(), password: password);
-  await cred.user?.sendEmailVerification();
+  try {
+    final cred =
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(email: email.trim(), password: password);
+    await cred.user?.sendEmailVerification();
+  } on FirebaseAuthException catch (e) {
+    if (e.code != 'email-already-in-use') rethrow;
+    throw ApiException('This email already has an account. Sign in instead.');
+  }
 }
 
 Future<String> signInWithEmailPassword(FirebaseWebConfig config, String email, String password) async {

@@ -7,6 +7,7 @@ import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
+import 'package:baby_feed_tracker/sync/sync_service.dart';
 import 'package:baby_feed_tracker/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -259,6 +260,41 @@ void main() {
       expect(pendingInvite, isNull);
     });
   }
+
+  testWidgets('a refused invite leaves the role for a baby they already have alone', (tester) async {
+    phoneSize(tester);
+    saveInvite('https://app.example/#/j/AbC-0123456789_xyzABCD');
+    addTearDown(() => saveInvite(null));
+    final store = await newStore(onboardingComplete: false);
+    await store.adoptBaby('baby-1', 'River');
+    final sent = <String>[];
+    store.api = ApiClient(httpClient: MockClient((request) async {
+      if (request.method == 'PATCH') sent.add(request.body);
+      return http.Response('{}', request.url.path.endsWith('/accept') ? 409 : 200);
+    }));
+    store.performSync = () async {};
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: OnboardingFlow(store: store, kind: OnboardingKind.inviteNewUser, initialStep: relationshipStep),
+    ));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Nanny');
+    await tap(tester, 'Continue');
+    expect(find.byType(MainShell), findsOneWidget);
+    expect(sent.where((body) => body.contains('relationship')), isEmpty);
+    expect(store.membershipRelationship, isEmpty);
+  });
+
+  test('a sync that switches babies during a join does not fail it', () async {
+    final store = await newStore();
+    store.performSync = () async {};
+    store.api = ApiClient(httpClient: MockClient((request) async {
+      if (request.method == 'PATCH') await store.switchBaby('family-baby', 'Bea', team: true);
+      return http.Response(jsonEncode({'id': 'family-baby'}), 200);
+    }));
+    expect(await SyncService(store).acceptInvite('code', relationship: 'Nanny'), isTrue);
+    expect(store.membershipRelationship, 'Nanny');
+  });
 
   testWidgets('no step overflows on a small phone with large text', (tester) async {
     tester.view.physicalSize = const Size(320, 568);

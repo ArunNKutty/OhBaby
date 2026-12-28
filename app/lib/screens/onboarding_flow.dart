@@ -45,6 +45,9 @@ class OnboardingFlow extends StatefulWidget {
 class _OnboardingFlowState extends State<OnboardingFlow> {
   /// Changes when an invite is refused: they then set up a baby of their own.
   late OnboardingKind _kind = widget.kind;
+
+  /// [_relationship] was about the refused invite's baby, not one they already have.
+  bool _inviteRefused = false;
   late int _step = widget.initialStep.clamp(0, onboardingStepCount(_kind) - 1);
   late final _parentName = TextEditingController(text: _initialName());
   final _babyName = TextEditingController();
@@ -255,7 +258,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       throw ApiException(store.syncError ?? 'Still syncing your account. Try again in a moment.');
     }
     if (!needsOnboarding(store)) {
-      if (_relationship != null) await SyncService(store).saveMembershipRelationship(_relationship!);
+      if (_relationship != null && !_inviteRefused) await SyncService(store).saveMembershipRelationship(_relationship!);
       if (!store.onboardingComplete) await store.markOnboardingComplete();
       return _openHome();
     }
@@ -275,10 +278,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           if (refusal == null || !mounted) rethrow;
           takeInvite();
           _kind = OnboardingKind.returningUser;
+          _inviteRefused = true;
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refusal)));
         }
       }
-      await store.setUserProfile(relationship: _relationship);
+      if (!_inviteRefused) await store.setUserProfile(relationship: _relationship);
       await _openHomeAfterAuth();
     }, 'Something went wrong. Please try again.');
   }

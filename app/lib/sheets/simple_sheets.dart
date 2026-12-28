@@ -117,7 +117,7 @@ class _BottleSheetState extends State<BottleSheet> with MomentSheet {
         TimeRow(
           label: 'Start time',
           value: time,
-          now: store.now(),
+          now: store.now,
           day: existing?.start,
           onChanged: (t) => change(() => time = t),
         ),
@@ -214,7 +214,7 @@ class _DiaperSheetState extends State<DiaperSheet> with MomentSheet {
       onClose: close,
       onSave: _save,
       children: [
-        TimeRow(label: 'Time', value: time, now: store.now(), onChanged: (t) => change(() => time = t)),
+        TimeRow(label: 'Time', value: time, now: store.now, onChanged: (t) => change(() => time = t)),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
           child: Row(
@@ -379,7 +379,6 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final now = store.now();
     return EntrySheetScaffold(
       title: isOther ? 'Other' : 'Routine',
       tint: isOther ? TintKind.other : TintKind.routine,
@@ -387,7 +386,7 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
       onClose: close,
       onSave: _save,
       children: [
-        if (isOther) TimeRow(label: 'Time', value: time, now: now, onChanged: (t) => change(() => time = t)),
+        if (isOther) TimeRow(label: 'Time', value: time, now: store.now, onChanged: (t) => change(() => time = t)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
           child: Column(
@@ -424,8 +423,8 @@ class _LabelledSheetState extends State<LabelledSheet> with MomentSheet {
             onTap: _askTotal,
             trailing: Text(formatDuration(total), style: textTheme.titleMedium),
           ),
-          TimeRow(label: 'Start', value: time, now: now, onChanged: _setStart),
-          TimeRow(label: 'End', value: end, now: now, onChanged: _setEnd),
+          TimeRow(label: 'Start', value: time, now: store.now, onChanged: _setStart),
+          TimeRow(label: 'End', value: end, now: store.now, onChanged: _setEnd),
         ],
         if (isOther && chosen != null)
           Padding(

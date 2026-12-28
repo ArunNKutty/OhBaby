@@ -292,7 +292,7 @@ class _BreastfeedingSheetState extends State<BreastfeedingSheet> with _TimedShee
           label: 'Ended on',
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [sideButton(BreastSide.left), sideButton(BreastSide.right)]),
         ),
-        TimeRow(label: 'Start time', value: timer.start, now: at, onChanged: setStart),
+        TimeRow(label: 'Start time', value: timer.start, now: store.now, onChanged: setStart),
         SheetRow(
           label: 'Total time',
           trailing: Text(formatDuration(timer.totalAt(at)), style: TextStyle(fontWeight: FontWeight.w700, color: c.muted, fontSize: 16)),
@@ -385,7 +385,7 @@ class _PumpSheetState extends State<PumpSheet> with _TimedSheet {
             ),
           ),
         ),
-        TimeRow(label: 'Start time', value: timer.start, now: at, onChanged: setStart),
+        TimeRow(label: 'Start time', value: timer.start, now: store.now, onChanged: setStart),
         SheetRow(
           label: 'Amount',
           trailing: Segmented<bool>(

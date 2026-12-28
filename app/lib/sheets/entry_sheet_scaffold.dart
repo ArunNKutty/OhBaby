@@ -52,6 +52,16 @@ class EntrySheetScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final media = MediaQuery.of(context);
+    // Sideways with the keyboard open, a pinned Save leaves no room for the field being typed in.
+    final pinSave = media.size.height - media.viewInsets.bottom >= 360;
+    final save = SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        child: FilledButton(onPressed: onSave, child: const Text('Save')),
+      ),
+    );
     final headerColor = tint == TintKind.other ? c.pill : c.tint(tint).bg;
     return Material(
       color: c.card,
@@ -92,19 +102,13 @@ class EntrySheetScaffold extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 32),
               children: [
                 for (final child in children) ...[child, const Divider()],
+                if (!pinSave) save,
               ],
             ),
           ),
-          const Divider(),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-              child: FilledButton(onPressed: onSave, child: const Text('Save')),
-            ),
-          ),
+          if (pinSave) ...[const Divider(), save],
           // Keeps Save above the keyboard.
-          SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
+          SizedBox(height: media.viewInsets.bottom),
         ],
       ),
     );
@@ -142,25 +146,28 @@ class TimeRow extends StatelessWidget {
   final String label;
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
-  final DateTime now;
+  /// Read again once a time is picked, as the sheet may have been open a while.
+  final DateTime Function() now;
 
   /// The day to keep. A time still to come on it means the day before.
   final DateTime? day;
 
   Future<void> _pick(BuildContext context) async {
+    final today = now();
     final date = day ??
         await showDatePicker(
           context: context,
           initialDate: value,
-          firstDate: now.subtract(const Duration(days: 365 * 3)),
-          lastDate: now,
+          firstDate: today.subtract(const Duration(days: 365 * 3)),
+          lastDate: today,
         );
     if (date == null || !context.mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(value));
     if (time == null) return;
+    final latest = now();
     var picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    if (day != null && picked.isAfter(now)) picked = DateTime(date.year, date.month, date.day - 1, time.hour, time.minute);
-    if (picked.isAfter(now)) picked = now;
+    if (day != null && picked.isAfter(latest)) picked = DateTime(date.year, date.month, date.day - 1, time.hour, time.minute);
+    if (picked.isAfter(latest)) picked = latest;
     onChanged(picked);
   }
 
@@ -169,7 +176,7 @@ class TimeRow extends StatelessWidget {
     return SheetRow(
       label: label,
       onTap: () => _pick(context),
-      trailing: Text(formatWhen(value, now), style: Theme.of(context).textTheme.titleMedium),
+      trailing: Text(formatWhen(value, now()), style: Theme.of(context).textTheme.titleMedium),
     );
   }
 }

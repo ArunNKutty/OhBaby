@@ -171,6 +171,43 @@ void main() {
     expect(find.text('Today 00:20'), findsOneWidget);
   });
 
+  testWidgets('bottle: a time reached while the sheet was open stays today', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 13, 21), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    clock.advance(const Duration(minutes: 5));
+    await pickTime(tester, '21', '23');
+    await save(tester);
+    expect(store.entries.single.start, DateTime(2026, 10, 13, 21, 23));
+  });
+
+  testWidgets('sideways with the keyboard open, the amount stays in view and Save is a scroll away', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    tester.view.physicalSize = const Size(844 * 3, 390 * 3);
+    await tester.pumpAndSettle();
+    final amount = find.descendant(of: find.byType(AmountStepper), matching: find.byType(TextField));
+    await tester.scrollUntilVisible(amount, 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(amount);
+    await tester.pumpAndSettle();
+    await tester.tap(amount);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200 * 3);
+    await tester.pumpAndSettle();
+    final list = tester.getRect(find.byType(ListView));
+    final field = tester.getRect(amount);
+    expect(field.top >= list.top && field.bottom <= list.bottom, isTrue, reason: '$field in $list');
+    await tester.scrollUntilVisible(find.text('Save'), 50, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Save')).bottom, lessThanOrEqualTo(190));
+  });
+
   testWidgets('bottle: a new one still asks for the date', (tester) async {
     final store = await newStore();
     await openSheet(tester, BottleSheet(store: store));

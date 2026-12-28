@@ -127,6 +127,67 @@ void main() {
     expect(store.entries.map((e) => e.amountMl), containsAll([90, 2000]));
   });
 
+  /// Types [hour]:[minute] into the open time picker.
+  Future<void> pickTime(WidgetTester tester, String hour, String minute) async {
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+    await tester.enterText(fields.first, hour);
+    await tester.enterText(fields.last, minute);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('bottle: editing changes the time and keeps the day', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final store = await newStore();
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 10, 9), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsNothing);
+    await pickTime(tester, '22', '15');
+    await save(tester);
+    expect(store.entries.single.start, DateTime(2026, 10, 10, 22, 15));
+  });
+
+  testWidgets('bottle: a later time on one from today means the day before', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    final store = await newStore();
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 13, 0, 10), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, '23', '50');
+    expect(find.text('Yesterday 23:50'), findsOneWidget);
+    // Picking again still starts from the bottle's own day.
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    await pickTime(tester, '0', '20');
+    expect(find.text('Today 00:20'), findsOneWidget);
+  });
+
+  testWidgets('bottle: a new one still asks for the date', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    await tester.tap(find.text('Start time'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+  });
+
+  testWidgets('Save is at the bottom and stays above the keyboard', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, BottleSheet(store: store));
+    expect(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Save')).dy, inInclusiveRange(800, 844));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Save')).dy, inInclusiveRange(500, 544));
+  });
+
   testWidgets('pumping: per side adds up', (tester) async {
     final store = await newStore();
     await openSheet(tester, PumpSheet(store: store));
@@ -259,7 +320,8 @@ void main() {
           await tester.tap(find.text(v as String));
           await tester.pump();
         } else if (v is DateTime) {
-          tester.widget<TimeRow>(find.widgetWithText(TimeRow, field)).onChanged(v);
+          // A sleep's last rows start below the Save bar's edge, a scroll away.
+          tester.widget<TimeRow>(find.widgetWithText(TimeRow, field, skipOffstage: false)).onChanged(v);
           await tester.pump();
         } else {
           await typeTotal(tester, v as String);

@@ -29,8 +29,8 @@ String formatWhen(DateTime t, DateTime now) {
   return '${DateFormat('EEE d MMM').format(t)} $time';
 }
 
-/// The frame every entry sheet shares: a tinted header with Close, the title
-/// and Save, then divided rows.
+/// The frame every entry sheet shares: a tinted header with Close and the
+/// title, divided rows, and Save at the bottom.
 class EntrySheetScaffold extends StatelessWidget {
   const EntrySheetScaffold({
     super.key,
@@ -61,7 +61,7 @@ class EntrySheetScaffold extends StatelessWidget {
         children: [
           Container(
             color: headerColor,
-            padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
             child: Row(
               children: [
                 IconButton(tooltip: 'Close', onPressed: onClose, icon: Icon(Icons.close_rounded, color: c.ink)),
@@ -72,7 +72,8 @@ class EntrySheetScaffold extends StatelessWidget {
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: c.ink),
                   ),
                 ),
-                TextButton(onPressed: onSave, child: const Text('Save')),
+                // As wide as Close, so the title stays centred.
+                const SizedBox(width: 48),
               ],
             ),
           ),
@@ -94,6 +95,16 @@ class EntrySheetScaffold extends StatelessWidget {
               ],
             ),
           ),
+          const Divider(),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: FilledButton(onPressed: onSave, child: const Text('Save')),
+            ),
+          ),
+          // Keeps Save above the keyboard.
+          SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
         ],
       ),
     );
@@ -123,26 +134,32 @@ class SheetRow extends StatelessWidget {
   }
 }
 
-/// "Start time  Today 21:20". Tapping picks a date, then a time.
+/// "Start time  Today 21:20". Tapping picks a date, then a time, or only a time
+/// when [day] is set.
 class TimeRow extends StatelessWidget {
-  const TimeRow({super.key, required this.label, required this.value, required this.onChanged, required this.now});
+  const TimeRow({super.key, required this.label, required this.value, required this.onChanged, required this.now, this.day});
 
   final String label;
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
   final DateTime now;
 
+  /// The day to keep. A time still to come on it means the day before.
+  final DateTime? day;
+
   Future<void> _pick(BuildContext context) async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: value,
-      firstDate: now.subtract(const Duration(days: 365 * 3)),
-      lastDate: now,
-    );
+    final date = day ??
+        await showDatePicker(
+          context: context,
+          initialDate: value,
+          firstDate: now.subtract(const Duration(days: 365 * 3)),
+          lastDate: now,
+        );
     if (date == null || !context.mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(value));
     if (time == null) return;
     var picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (day != null && picked.isAfter(now)) picked = DateTime(date.year, date.month, date.day - 1, time.hour, time.minute);
     if (picked.isAfter(now)) picked = now;
     onChanged(picked);
   }
@@ -253,23 +270,26 @@ class _AmountStepperState extends State<AmountStepper> {
         IconButton(
           tooltip: 'Less',
           onPressed: widget.value <= 0 ? null : () => _step(widget.value - widget.step),
-          icon: Icon(Icons.remove_rounded, color: c.ink),
+          icon: Icon(Icons.remove_rounded, color: widget.value <= 0 ? c.muted : c.ink),
         ),
-        SizedBox(
-          width: 88,
+        Container(
+          width: 92,
+          margin: const EdgeInsets.only(right: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(color: c.pill, borderRadius: BorderRadius.circular(12)),
           child: TextField(
             controller: _text,
             focusNode: _focus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textInputAction: TextInputAction.done,
             textAlign: TextAlign.center,
-            style: style,
+            style: widget.value == 0 ? style?.copyWith(color: c.muted) : style,
             inputFormatters: [_wholeMl, LengthLimitingTextInputFormatter(7)],
             decoration: InputDecoration(
               isDense: true,
               border: InputBorder.none,
               suffixText: 'ml',
-              suffixStyle: style,
+              suffixStyle: TextStyle(fontSize: 15, color: c.muted),
               contentPadding: EdgeInsets.zero,
             ),
             onChanged: _typed,

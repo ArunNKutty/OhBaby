@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../auth/firebase_sign_in.dart';
+import '../auth/session_recovery.dart';
 import '../auth/sign_in_flow.dart';
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
@@ -21,6 +22,7 @@ import '../widgets/baby_photo_button.dart';
 import '../widgets/common.dart';
 import '../widgets/relationship_picker.dart';
 import 'join_family.dart';
+import 'login_screen.dart';
 import 'main_shell.dart';
 
 /// Multi-step onboarding for new accounts, invite links, and signed-in parents.
@@ -111,12 +113,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _stopWaitingForGoogle(_googleFailed);
       return;
     }
-    if (!status.configured || status.web == null || store.signedIn || displayMode() != 'standalone') {
+    // Signed in, only a session that expired during setup has a redirect to finish.
+    final recovery = SessionRecovery.restore(store, takeRecovery());
+    if (!status.configured || status.web == null || (store.signedIn && recovery == null) || displayMode() != 'standalone') {
       _stopWaitingForGoogle();
       return;
     }
     await _run(() async {
-      if (await completeRedirectSignIn(store, status)) await _openHomeAfterAuth();
+      if (await completeRedirectSignIn(store, status, recovery: recovery)) await _openHomeAfterAuth();
     }, _googleFailed);
   }
 
@@ -182,6 +186,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       error = failed;
     }
     if (!mounted) return;
+    final expired = error != null && store.needsSignIn;
+    if (expired) error = 'Your sign-in ran out. Please sign in again.';
     setState(() {
       _busy = false;
       _error = error;
@@ -189,6 +195,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       // again. "Welcome back" stays, as signing in again retries.
       if (error != null && _step == accountStep && store.signedIn && !_signIn) _step = relationshipStep;
     });
+    // Setup has no other way back to signing in.
+    if (expired && await recoverSession(context, store, SessionRecovery(store)) && mounted) {
+      setState(() => _error = null);
+    }
   }
 
   void _openHome() {
@@ -259,6 +269,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     await _saveName();
     await SyncService(store).syncAfterRunning();
     if (!mounted) return;
+    // The sync keeps quiet about a sign-in it could not renew.
+    if (store.needsSignIn) throw ApiException('Sign in again to sync.', status: 401);
     // A failed sync looks like an empty account: show the error so they can retry.
     if (_kind != OnboardingKind.inviteNewUser && syncLeftAccountUnknown(store)) {
       throw ApiException(store.syncError ?? 'Still syncing your account. Try again in a moment.');

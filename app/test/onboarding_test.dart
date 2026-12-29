@@ -5,6 +5,7 @@ import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/onboarding/onboarding.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
+import 'package:baby_feed_tracker/screens/login_screen.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
@@ -104,6 +105,42 @@ void main() {
 
       expect(find.byType(MainShell), existing ? findsOneWidget : findsNothing);
       expect(patches.any((p) => p['relationship'] == 'Dad' && p['baby_id'] == 'baby-1'), existing);
+    });
+  }
+
+  for (final renewable in [true, false]) {
+    testWidgets('an expired token on the name step is ${renewable ? 'renewed' : 'followed by signing in again'}',
+        (tester) async {
+      phoneSize(tester);
+      final store = await newStore(onboardingComplete: false);
+      await store.rememberSession(accessToken: 'old', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+      final names = <String>[];
+      store.api = ApiClient(httpClient: MockClient((request) async {
+        http.Response answer(Object body) => http.Response(jsonEncode(body), 200);
+        if (request.url.path.endsWith('/status')) return answer({'configured': true, 'web': {}});
+        if (request.url.path == '/v1/auth/refresh') {
+          return renewable ? answer({'access_token': 'new', 'refresh_token': 'next'}) : http.Response('', 401);
+        }
+        if (request.headers['Authorization'] != 'Bearer new') return http.Response('', 401);
+        final body = request.method == 'PATCH' ? jsonDecode(request.body) as Map<String, dynamic> : const {};
+        if (body['display_name'] case final String name) names.add(name);
+        return answer({});
+      }));
+      store.performSync = () async {};
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: relationshipStep),
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Dad'));
+      await tester.tap(find.text('Dad'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('401'), findsNothing);
+      expect(names, renewable ? ['parent'] : isEmpty);
+      expect(find.text('Baby\'s name'), renewable ? findsOneWidget : findsNothing);
+      expect(find.byType(LoginScreen), renewable ? findsNothing : findsOneWidget);
     });
   }
 

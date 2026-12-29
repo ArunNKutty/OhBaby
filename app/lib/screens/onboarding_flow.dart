@@ -120,7 +120,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       return;
     }
     await _run(() async {
-      if (await completeRedirectSignIn(store, status, recovery: recovery)) await _openHomeAfterAuth();
+      if (!await completeRedirectSignIn(store, status, recovery: recovery)) return;
+      // The reload lost a typed name: ask again rather than save the email's first part.
+      if (recovery == null || store.userDisplayName.isNotEmpty) await _openHomeAfterAuth();
     }, _googleFailed);
   }
 

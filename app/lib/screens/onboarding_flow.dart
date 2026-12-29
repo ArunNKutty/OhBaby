@@ -673,7 +673,12 @@ class _AccountStep extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         creating
-            ? const _Heading('Create your account', 'An account keeps everything you log safe, and lets family join you later.')
+            ? _Heading(
+                'Create your account',
+                interestPending
+                    ? 'Sign up free and verify your email, and we’ll tell you when the bedside button is ready.'
+                    : 'An account keeps everything you log safe, and lets family join you later.',
+              )
             : const _Heading('Welcome back', 'Sign in to pick up where you left off.'),
         AccountFields(name: name, email: email, password: password, error: error, onSubmit: onSubmit),
         const SizedBox(height: 8),

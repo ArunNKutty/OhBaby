@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -196,5 +197,27 @@ func TestRemoteConcurrentChanges(t *testing.T) {
 	}
 	if len(seen) != len(stores)*each {
 		t.Fatalf("%d changes saved, want %d", len(seen), len(stores)*each)
+	}
+}
+
+func TestRemoteInterest(t *testing.T) {
+	uri := os.Getenv("OHBABY_TEST_QUACK")
+	if uri == "" {
+		t.Skip("OHBABY_TEST_QUACK is not set")
+	}
+	db, err := OpenRemote(uri, os.Getenv("DUCKDB_QUACK_TOKEN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	user := uuid.NewString()
+	if err := db.CreateUser(t.Context(), user, user+"@example.com", user); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveInterest(t.Context(), user); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.InterestedEmails(t.Context()); err != nil || !slices.Contains(got, user+"@example.com") {
+		t.Fatalf("interested: %v %v", got, err)
 	}
 }

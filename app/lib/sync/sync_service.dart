@@ -7,6 +7,7 @@ import '../data/feeding_store.dart';
 import '../models/appointment.dart';
 import '../models/entry.dart';
 import '../models/family.dart';
+import '../platform/browser.dart';
 import 'api_client.dart';
 import 'entry_codec.dart';
 
@@ -85,6 +86,7 @@ class SyncService {
     store.setSyncing(true);
     try {
       await _ensureBaby(api);
+      await _sendInterest(api);
       await _push(api);
       await _pull(api);
       await _pushAppointments(api);
@@ -106,6 +108,16 @@ class SyncService {
     } finally {
       _running = false;
       store.setSyncing(false);
+    }
+  }
+
+  Future<void> _sendInterest(ApiClient api) async {
+    if (!interestPending) return;
+    try {
+      await _authed(api, 'POST', '/v1/interest', ok: const {204});
+      finishInterest();
+    } on ApiException {
+      // It must not hold up the log. The next sync tries again.
     }
   }
 

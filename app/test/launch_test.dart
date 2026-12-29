@@ -80,6 +80,25 @@ void main() {
     }
   }
 
+  testWidgets('back from Google while signed in, setup waits for the sign-in to finish', (tester) async {
+    phoneSize(tester);
+    final store = FeedingStore();
+    await store.load();
+    await store.rememberSession(accessToken: 'a', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+    final answer = Completer<http.Response>();
+    store.api = ApiClient(base: 'http://api.test', httpClient: MockClient((_) => answer.future));
+    saveGoogleReturn('login');
+
+    await tester.pumpWidget(BabyFeedTrackerApp(store: store));
+    await tester.pump(Duration.zero);
+    await tester.pump(const Duration(seconds: 1)); // The spinner never settles.
+    expect(find.text('Please wait…'), findsOneWidget);
+
+    answer.complete(http.Response(jsonEncode({'configured': true, 'web': {}}), 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue'), findsOneWidget);
+  });
+
   testWidgets('leaving for Google notes the form, also after the first try was offline', (tester) async {
     phoneSize(tester);
     stubDisplayMode = 'standalone';

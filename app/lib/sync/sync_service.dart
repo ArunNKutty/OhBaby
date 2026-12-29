@@ -38,14 +38,10 @@ class SyncService {
     await _authed(store.api!, 'DELETE', '/v1/babies/${store.babyId}/invites/$id');
   }
 
-  /// Joins the family, and then this phone shows its baby: the same sync that
-  /// runs every minute makes the switch, here and now. Returns whether it did;
-  /// without a connection it happens at the next sync.
   Future<void> saveDisplayName(String displayName) async {
-    final token = store.accessToken;
     final api = store.api;
-    if (token == null || api == null) return;
-    await api.updateProfile(token, displayName: displayName);
+    if (api == null || !store.signedIn) return;
+    await _authed(api, 'PATCH', '/v1/me', body: {'display_name': displayName});
     await store.setUserProfile(displayName: displayName);
   }
 
@@ -58,6 +54,9 @@ class SyncService {
     await store.setUserProfile(relationship: relationship);
   }
 
+  /// Joins the family, and then this phone shows its baby: the same sync that
+  /// runs every minute makes the switch, here and now. Returns whether it did;
+  /// without a connection it happens at the next sync.
   /// [relationship] is who they say they are, in place of what the inviter chose.
   Future<bool> acceptInvite(String code, {required String relationship}) async {
     final res = await _authed(store.api!, 'POST', '/v1/invites/accept', body: {'code': code});

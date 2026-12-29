@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:baby_feed_tracker/auth/session_recovery.dart';
 import 'package:baby_feed_tracker/data/feeding_store.dart';
 import 'package:baby_feed_tracker/models/entry.dart';
 import 'package:baby_feed_tracker/onboarding/onboarding.dart';
 import 'package:baby_feed_tracker/platform/browser.dart';
 import 'package:baby_feed_tracker/screens/main_shell.dart';
+import 'package:baby_feed_tracker/screens/login_screen.dart';
 import 'package:baby_feed_tracker/screens/onboarding_flow.dart';
 import 'package:baby_feed_tracker/sync/api_client.dart';
 import 'package:baby_feed_tracker/sync/sync_service.dart';
@@ -106,6 +108,115 @@ void main() {
       expect(patches.any((p) => p['relationship'] == 'Dad' && p['baby_id'] == 'baby-1'), existing);
     });
   }
+
+  for (final renewable in [true, false]) {
+    testWidgets('an expired token on the name step is ${renewable ? 'renewed' : 'followed by signing in again'}',
+        (tester) async {
+      phoneSize(tester);
+      final store = await newStore(onboardingComplete: false);
+      await store.rememberSession(accessToken: 'old', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+      final names = <String>[];
+      store.api = ApiClient(httpClient: MockClient((request) async {
+        http.Response answer(Object body) => http.Response(jsonEncode(body), 200);
+        if (request.url.path.endsWith('/status')) return answer({'configured': true, 'web': {}});
+        if (request.url.path == '/v1/auth/refresh') {
+          return renewable ? answer({'access_token': 'new', 'refresh_token': 'next'}) : http.Response('', 401);
+        }
+        if (request.headers['Authorization'] != 'Bearer new') return http.Response('', 401);
+        final body = request.method == 'PATCH' ? jsonDecode(request.body) as Map<String, dynamic> : const {};
+        if (body['display_name'] case final String name) names.add(name);
+        return answer({});
+      }));
+      store.performSync = () async {};
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: relationshipStep),
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Dad'));
+      await tester.tap(find.text('Dad'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('401'), findsNothing);
+      expect(names, renewable ? ['parent'] : isEmpty);
+      expect(find.text('Baby\'s name'), renewable ? findsOneWidget : findsNothing);
+      expect(find.byType(LoginScreen), renewable ? findsNothing : findsOneWidget);
+    });
+  }
+
+  testWidgets('a sign-in the sync cannot renew asks them to sign in, not for the baby', (tester) async {
+    phoneSize(tester);
+    final store = await newStore(onboardingComplete: false);
+    await store.rememberSession(
+        accessToken: 'old', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com', displayName: 'Sam');
+    store.api = ApiClient(
+        httpClient: MockClient((request) async => http.Response(jsonEncode({'configured': true, 'web': {}}), 200)));
+    store.performSync = () async => store.requireSignIn();
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: relationshipStep),
+    ));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Dad'));
+    await tester.tap(find.text('Dad'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginScreen), findsOneWidget);
+  });
+
+  testWidgets('signing in again clears the message, also when it changes the baby', (tester) async {
+    phoneSize(tester);
+    final store = await newStore(onboardingComplete: false);
+    Future<void> signIn() => store.rememberSession(
+        accessToken: 'new', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com', displayName: 'Sam');
+    await signIn();
+    store.api = ApiClient(
+        httpClient: MockClient((request) async => http.Response(jsonEncode({'configured': false}), 200)));
+    store.performSync = () async => store.requireSignIn();
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: OnboardingFlow(store: store, kind: OnboardingKind.returningUser, initialStep: relationshipStep),
+    ));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Dad'));
+    await tester.tap(find.text('Dad'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    await signIn();
+    await store.adoptBaby('baby-1', 'River');
+    Navigator.of(tester.element(find.byType(LoginScreen))).pop(true);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('ran out'), findsNothing);
+  });
+
+  testWidgets('signing in again after setup was cut short still sends the role', (tester) async {
+    phoneSize(tester);
+    final store = await newStore(onboardingComplete: false);
+    Future<void> signIn() =>
+        store.rememberSession(accessToken: 'new', refreshToken: 'r', userId: 'user-1', email: 'parent@example.com');
+    await signIn();
+    await store.adoptBaby('baby-1', 'River');
+    await store.setUserProfile(relationship: 'Dad');
+    final patches = <Map<String, dynamic>>[];
+    store.api = ApiClient(httpClient: MockClient((request) async {
+      if (request.method == 'PATCH') patches.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode({'configured': false}), 200);
+    }));
+    saveRecovery(SessionRecovery(store).encode());
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: MainShell(store: store)));
+    await tester.pumpAndSettle();
+
+    await signIn();
+    Navigator.of(tester.element(find.byType(LoginScreen))).pop(true);
+    await tester.pumpAndSettle();
+
+    expect(patches, [{'relationship': 'Dad', 'baby_id': 'baby-1'}]);
+    expect(store.onboardingComplete, isTrue);
+  });
 
   test('a sync still running is not taken as an empty account', () async {
     final store = await newStore(onboardingComplete: false);

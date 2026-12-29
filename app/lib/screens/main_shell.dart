@@ -9,6 +9,8 @@ import '../models/trends.dart';
 import '../platform/browser.dart';
 import '../sheets/add_entry_sheet.dart';
 import '../sheets/invite_sheet.dart';
+import '../sync/sync_service.dart';
+import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'calendar_screen.dart';
@@ -62,6 +64,16 @@ class _MainShellState extends State<MainShell> {
     final restored = await recoverSession(context, store, recovery, returning: true);
     final invite = takeInvite();
     if (!mounted || !recovery.matches(store)) return;
+    // Setup sent them to sign in again before their role reached the server.
+    if (restored && !store.onboardingComplete && store.membershipRelationship.isNotEmpty) {
+      try {
+        await SyncService(store).saveMembershipRelationship(store.membershipRelationship);
+        await store.markOnboardingComplete();
+      } on ApiException {
+        // It must not hold up the invite below. Profile can save the role.
+      }
+      if (!mounted) return;
+    }
     if (restored && invite != null) return _handleInvite(invite);
     if (recovery.draft != null) {
       await showInviteSheet(context, store, draft: recovery.draft, retry: restored);

@@ -147,12 +147,10 @@ class ApiClient {
 
   Future<Map<String, dynamic>> updateProfile(
     String accessToken, {
-    String? displayName,
     String? relationship,
     String? babyId,
   }) async {
     final body = <String, dynamic>{};
-    if (displayName != null) body['display_name'] = displayName;
     if (relationship != null) body['relationship'] = relationship;
     if (babyId != null) body['baby_id'] = babyId;
     final req = _jsonRequest('PATCH', uri('/v1/me'), body);

@@ -15,6 +15,7 @@ import 'theme.dart';
 
 Future<void> main() async {
   captureInvite();
+  captureInterest();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Google Sans'], await rootBundle.loadString('assets/fonts/GoogleSans-OFL.txt'));
@@ -55,11 +56,16 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
   Timer? _syncTimer;
   Timer? _eventTimer;
   late final StreamSubscription<Uri> _hashes;
+  late final StreamSubscription<void> _interest;
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
     super.initState();
     _hashes = hashChanges.listen(handleHashChange);
+    _interest = interestSaved.listen((_) => _messenger.currentState?.showSnackBar(
+          const SnackBar(content: Text('You’re on the list! We’ll email you when the bedside button is ready.')),
+        ));
     if (!widget.backgroundTasks) return;
     WidgetsBinding.instance.addObserver(this);
     _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
@@ -90,6 +96,7 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
   @override
   void dispose() {
     _hashes.cancel();
+    _interest.cancel();
     _syncTimer?.cancel();
     _eventTimer?.cancel();
     if (widget.backgroundTasks) WidgetsBinding.instance.removeObserver(this);
@@ -102,6 +109,7 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
       listenable: widget.store,
       builder: (context, home) => MaterialApp(
         title: 'Oh baby baby!',
+        scaffoldMessengerKey: _messenger,
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),

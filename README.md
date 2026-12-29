@@ -18,6 +18,14 @@ If the recipient already had a log of their own, what the phone had not sent yet
 
 Use the remove icon beside a name to cancel a pending invite or remove access. To change a member's permissions, remove their access and invite them again. Removal blocks subsequent requests; it cannot recall data already viewed. Members see who is in the family, not pending invites.
 
+## Interest in the bedside button
+
+"Sign up to hear first" on the website (`care-website`) opens the app at `/?interest=button`. Once that person has an account with a verified email, the app calls `POST /v1/interest`, which sets `users.button_interest_at`. To see the list:
+
+```sql
+SELECT email, button_interest_at FROM users WHERE button_interest_at IS NOT NULL ORDER BY 2;
+```
+
 ## Layout
 
 ```

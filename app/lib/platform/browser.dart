@@ -41,6 +41,24 @@ String? takeInvite() {
   return invite;
 }
 
+/// Set by the website's "Sign up to hear first" link, until the server has it.
+/// Kept for this tab, so it survives Google's page and the verification email.
+bool get interestPending => readTabValue('interest') != null;
+
+void captureInterest([Uri? url]) {
+  if ((url ?? Uri.base).queryParameters['interest'] != 'button') return;
+  replaceBrowserUrl('/');
+  writeTabValue('interest', 'button');
+}
+
+final _interestSaved = StreamController<void>.broadcast();
+Stream<void> get interestSaved => _interestSaved.stream;
+
+void finishInterest() {
+  writeTabValue('interest', null);
+  _interestSaved.add(null);
+}
+
 /// Which form left for Google's page, 'login' or 'signup', so the app returns
 /// to it instead of the splash. web/index.html reads the same key.
 void saveGoogleReturn(String? form) => writeTabValue('googleReturn', form);

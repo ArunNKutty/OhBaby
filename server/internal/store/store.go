@@ -214,6 +214,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{6, "migrations/006_change_order.sql"},
 		{7, "migrations/007_parent_profiles.sql"},
 		{8, "migrations/008_backfill_parent_profiles.sql"},
+		{9, "migrations/009_interest.sql"},
 	}
 	for _, step := range steps {
 		if applied[step.version] {

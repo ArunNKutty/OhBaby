@@ -10,7 +10,7 @@ Future<String?> completeGoogleRedirect(FirebaseWebConfig config) async => null;
 
 Future<void> signOutFirebase() async {}
 
-Future<void> deleteFirebaseAccount() async {}
+Future<void> deleteFirebaseAccount(FirebaseWebConfig config, String? email) async {}
 
 Future<void> signUpWithEmailPassword(FirebaseWebConfig config, String email, String password) async {
   throw ApiException('Email sign up is not available on this platform.');

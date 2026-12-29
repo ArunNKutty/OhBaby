@@ -3,6 +3,7 @@ import 'package:baby_feed_tracker/sheets/entry_sheet_scaffold.dart';
 import 'package:baby_feed_tracker/sheets/health_sheets.dart';
 import 'package:baby_feed_tracker/sheets/simple_sheets.dart';
 import 'package:baby_feed_tracker/sheets/timer_sheets.dart';
+import 'package:flutter/cupertino.dart' show CupertinoDatePicker;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -127,64 +128,78 @@ void main() {
     expect(store.entries.map((e) => e.amountMl), containsAll([90, 2000]));
   });
 
-  /// Types [hour]:[minute] into the open time picker.
-  Future<void> pickTime(WidgetTester tester, String hour, String minute) async {
-    await tester.tap(find.byIcon(Icons.keyboard_outlined));
-    await tester.pumpAndSettle();
-    final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
-    await tester.enterText(fields.first, hour);
-    await tester.enterText(fields.last, minute);
-    await tester.tap(find.text('OK'));
+  Future<void> openWheels(WidgetTester tester, String row) async {
+    await tester.tap(find.text(row));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('bottle: editing changes the time and keeps the day', (tester) async {
-    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
-    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+  /// Turns the first wheel showing [text] by [steps], down to later times.
+  Future<void> turn(WidgetTester tester, String text, int steps) async {
+    final wheel = find.descendant(of: find.byType(CupertinoDatePicker), matching: find.text(text)).first;
+    await tester.drag(wheel, Offset(0, -32.0 * steps), touchSlopY: 0);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> done(WidgetTester tester) async {
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('bottle: editing starts on its own day, and changes the time or the day', (tester) async {
     final store = await newStore();
     final logged = entry(EntryType.bottle, DateTime(2026, 10, 10, 9), ml: 90);
     await store.upsert(logged);
     await openSheet(tester, BottleSheet(store: store, existing: logged));
-    await tester.tap(find.text('Start time'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsNothing);
-    await pickTime(tester, '22', '15');
+    await openWheels(tester, 'Start time');
+    await turn(tester, '9', 2);
+    await done(tester);
+    expect(find.text('Sat 10 Oct 11:00'), findsOneWidget);
+    await openWheels(tester, 'Start time');
+    await turn(tester, 'Sat Oct 10', 1);
+    await done(tester);
     await save(tester);
-    expect(store.entries.single.start, DateTime(2026, 10, 10, 22, 15));
+    expect(store.entries.single.start, DateTime(2026, 10, 11, 11));
   });
 
-  testWidgets('bottle: a later time on one from today means the day before', (tester) async {
-    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
-    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+  testWidgets('the wheels stop at now, and closing them changes nothing', (tester) async {
     final store = await newStore();
-    final logged = entry(EntryType.bottle, DateTime(2026, 10, 13, 0, 10), ml: 90);
-    await store.upsert(logged);
-    await openSheet(tester, BottleSheet(store: store, existing: logged));
-    await tester.tap(find.text('Start time'));
+    await openSheet(tester, BottleSheet(store: store));
+    await openWheels(tester, 'Start time');
+    await turn(tester, '21', 2);
+    await done(tester);
+    expect(find.text('Today 21:20'), findsOneWidget);
+    await openWheels(tester, 'Start time');
+    await turn(tester, '21', -2);
+    await tester.tapAt(const Offset(200, 100));
     await tester.pumpAndSettle();
-    await pickTime(tester, '23', '50');
-    expect(find.text('Yesterday 23:50'), findsOneWidget);
-    // Picking again still starts from the bottle's own day.
-    await tester.tap(find.text('Start time'));
-    await tester.pumpAndSettle();
-    await pickTime(tester, '0', '20');
-    expect(find.text('Today 00:20'), findsOneWidget);
+    expect(find.byType(CupertinoDatePicker), findsNothing);
+    expect(find.text('Today 21:20'), findsOneWidget);
   });
 
-  testWidgets('bottle: a time reached while the sheet was open stays today', (tester) async {
-    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
-    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+  testWidgets('Now goes to the current time, also when the wheels were open a while', (tester) async {
     final clock = TestClock();
     final store = await newStore(clock: clock);
-    final logged = entry(EntryType.bottle, DateTime(2026, 10, 13, 21), ml: 90);
+    final logged = entry(EntryType.bottle, DateTime(2026, 10, 10, 9), ml: 90);
     await store.upsert(logged);
     await openSheet(tester, BottleSheet(store: store, existing: logged));
-    await tester.tap(find.text('Start time'));
-    await tester.pumpAndSettle();
+    await openWheels(tester, 'Start time');
     clock.advance(const Duration(minutes: 5));
-    await pickTime(tester, '21', '23');
+    await tester.tap(find.text('Now'));
+    await tester.pumpAndSettle();
+    await done(tester);
     await save(tester);
-    expect(store.entries.single.start, DateTime(2026, 10, 13, 21, 23));
+    expect(store.entries.single.start, DateTime(2026, 10, 13, 21, 25));
+  });
+
+  testWidgets('an entry older than the wheels go still opens', (tester) async {
+    final store = await newStore();
+    final logged = entry(EntryType.bottle, DateTime(2020, 1, 2, 9), ml: 90);
+    await store.upsert(logged);
+    await openSheet(tester, BottleSheet(store: store, existing: logged));
+    await openWheels(tester, 'Start time');
+    await done(tester);
+    await save(tester);
+    expect(store.entries.single.start, DateTime(2020, 1, 2, 9));
   });
 
   testWidgets('sideways with the keyboard open, the amount stays in view and Save is a scroll away', (tester) async {
@@ -247,14 +262,6 @@ void main() {
     await tester.tapAt(tester.getRect(box).topLeft + const Offset(4, 4));
     await tester.pump();
     expect(tester.testTextInput.isVisible, isTrue);
-  });
-
-  testWidgets('bottle: a new one still asks for the date', (tester) async {
-    final store = await newStore();
-    await openSheet(tester, BottleSheet(store: store));
-    await tester.tap(find.text('Start time'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
   });
 
   testWidgets('Save is at the bottom and stays above the keyboard', (tester) async {

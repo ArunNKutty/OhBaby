@@ -114,13 +114,7 @@ class _BottleSheetState extends State<BottleSheet> with MomentSheet {
             ],
           ),
         ),
-        TimeRow(
-          label: 'Start time',
-          value: time,
-          now: store.now,
-          day: existing?.start,
-          onChanged: (t) => change(() => time = t),
-        ),
+        TimeRow(label: 'Start time', value: time, now: store.now, onChanged: (t) => change(() => time = t)),
         Column(
           children: [
             SheetRow(label: 'Amount', trailing: AmountStepper(value: amount, onChanged: (v) => change(() => amount = v))),

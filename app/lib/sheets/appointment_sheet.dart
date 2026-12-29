@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart' show CupertinoDatePicker, CupertinoTheme, CupertinoThemeData, CupertinoTextThemeData;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +6,7 @@ import '../data/feeding_store.dart';
 import '../models/appointment.dart';
 import '../models/trends.dart';
 import '../theme.dart';
+import 'date_time_sheet.dart';
 import 'entry_sheet_scaffold.dart';
 
 /// Opens the form to change [existing], or to add an appointment on [day].
@@ -62,11 +62,7 @@ class _AppointmentSheetState extends State<AppointmentSheet> {
       });
 
   Future<void> _pickStart() async {
-    FocusScope.of(context).unfocus();
-    final picked = await showModalBottomSheet<DateTime>(
-      context: context,
-      builder: (_) => _StartPicker(initial: start),
-    );
+    final picked = await pickDateTime(context, title: 'Date and time', initial: start, minuteInterval: 5);
     if (picked != null && mounted) setState(() => start = picked);
   }
 
@@ -295,58 +291,6 @@ class _VisitNotes extends StatelessWidget {
             decoration: const InputDecoration(
               hintText: 'e.g. Weight on track. Next vaccines at 12 weeks.',
               border: InputBorder.none,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Date and time wheels in steps of five minutes. Resolves on Done only.
-class _StartPicker extends StatefulWidget {
-  const _StartPicker({required this.initial});
-
-  final DateTime initial;
-
-  @override
-  State<_StartPicker> createState() => _StartPickerState();
-}
-
-class _StartPickerState extends State<_StartPicker> {
-  // The wheel only accepts a start on one of its steps.
-  late DateTime value = widget.initial.copyWith(minute: widget.initial.minute ~/ 5 * 5, second: 0, millisecond: 0, microsecond: 0);
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final textTheme = Theme.of(context).textTheme;
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
-            child: Row(
-              children: [
-                Expanded(child: Text('Date and time', style: textTheme.titleLarge)),
-                TextButton(onPressed: () => Navigator.pop(context, value), child: const Text('Done')),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 216,
-            child: CupertinoTheme(
-              data: CupertinoThemeData(
-                brightness: Theme.of(context).brightness,
-                textTheme: CupertinoTextThemeData(dateTimePickerTextStyle: TextStyle(fontFamily: uiFont, fontSize: 20, color: c.ink)),
-              ),
-              child: CupertinoDatePicker(
-                initialDateTime: value,
-                minuteInterval: 5,
-                use24hFormat: true,
-                onDateTimeChanged: (v) => value = v,
-              ),
             ),
           ),
         ],

@@ -180,15 +180,18 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _error = null;
     });
     String? error;
+    int? status;
     try {
       await action();
     } on ApiException catch (e) {
       error = e.message;
+      status = e.status;
     } catch (_) {
       error = failed;
     }
     if (!mounted) return;
-    final expired = error != null && store.needsSignIn;
+    // Only a 401: a sign-in that failed for another reason keeps its own message.
+    final expired = status == 401 && store.needsSignIn;
     if (expired) error = 'Your sign-in ran out. Please sign in again.';
     setState(() {
       _busy = false;
@@ -198,8 +201,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       if (error != null && _step == accountStep && store.signedIn && !_signIn) _step = relationshipStep;
     });
     // Setup has no other way back to signing in.
-    if (expired && await recoverSession(context, store, SessionRecovery(store)) && mounted) {
-      setState(() => _error = null);
+    if (expired) {
+      await recoverSession(context, store, SessionRecovery(store));
+      // Not its answer: it is also false when signing in changed the baby.
+      if (mounted && !store.needsSignIn) setState(() => _error = null);
     }
   }
 

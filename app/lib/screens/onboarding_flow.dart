@@ -676,7 +676,7 @@ class _AccountStep extends StatelessWidget {
             ? _Heading(
                 'Create your account',
                 interestPending
-                    ? 'Sign up free and verify your email, and we’ll tell you when the bedside button is ready.'
+                    ? 'Sign up free and verify your email, and we’ll let you know when there’s news about the bedside button.'
                     : 'An account keeps everything you log safe, and lets family join you later.',
               )
             : const _Heading('Welcome back', 'Sign in to pick up where you left off.'),

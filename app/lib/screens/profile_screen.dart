@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../auth/firebase_sign_in.dart';
 import '../auth/session_recovery.dart';
+import '../auth/sign_in_flow.dart';
 import '../data/feeding_store.dart';
 import '../models/entry.dart';
 import '../models/trends.dart';
@@ -20,13 +21,16 @@ import 'passport_screen.dart';
 import 'relationship_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.store, this.pickPhoto, this.active = true});
+  const ProfileScreen({super.key, required this.store, this.pickPhoto, this.active = true, this.deleteLogin = deleteFirebaseAccount});
 
   final FeedingStore store;
   final bool active;
 
   /// Replaces the photo picker in tests.
   final Future<XFile?> Function()? pickPhoto;
+
+  /// Replaces deleting the Firebase login in tests.
+  final Future<void> Function(FirebaseWebConfig config, String? email) deleteLogin;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -35,6 +39,9 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   String? _error;
   int _familyRevision = 0;
+
+  /// The login is gone but the server's copy is not, so a retry skips the login.
+  bool _loginDeleted = false;
 
   FeedingStore get store => widget.store;
 
@@ -109,16 +116,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (confirmed != true || store.accessToken == null) return;
     try {
-      try {
-        await deleteFirebaseAccount();
-      } catch (_) {}
-      await store.api?.deleteAccount(store.accessToken!);
-      await signOutFirebase();
-      await store.signOutLocal();
-      _toLogin();
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (!_loginDeleted) {
+        await widget.deleteLogin(webConfig(store, await store.api!.firebaseStatus()), store.userEmail);
+        _loginDeleted = true;
+      }
+      await store.api!.deleteAccount(store.accessToken!);
+    } catch (e) {
+      if (!mounted) return;
+      final message = e is ApiException ? e.message : 'Could not delete your account. Check your connection and try again.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
     }
+    try {
+      await signOutFirebase();
+    } catch (_) {}
+    await store.signOutLocal();
+    _toLogin();
   }
 
   void _toLogin() {
@@ -299,8 +312,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 0),
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Share anonymous usage', style: textTheme.titleMedium),
-                subtitle: const Text('Counts things like “a bottle was saved”, never the name, notes, or exact times. Off until you turn it on.'),
+                title: Text('Share usage', style: textTheme.titleMedium),
+                subtitle: const Text('Tells us things like “a bottle was saved” and when, linked to your account. Never names, notes or amounts. Off until you turn it on.'),
                 value: store.analyticsEnabled,
                 onChanged: store.setAnalyticsEnabled,
               ),

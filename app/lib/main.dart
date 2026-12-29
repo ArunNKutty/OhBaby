@@ -64,7 +64,7 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
     super.initState();
     _hashes = hashChanges.listen(handleHashChange);
     _interest = interestSaved.listen((_) => _messenger.currentState?.showSnackBar(
-          const SnackBar(content: Text('You’re on the list! We’ll email you when the bedside button is ready.')),
+          const SnackBar(content: Text('You’re on the list! We’ll email you when there’s news about the bedside button.')),
         ));
     if (!widget.backgroundTasks) return;
     WidgetsBinding.instance.addObserver(this);

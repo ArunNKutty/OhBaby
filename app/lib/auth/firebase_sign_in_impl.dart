@@ -53,9 +53,19 @@ Future<void> signOutFirebase() async {
   await FirebaseAuth.instance.signOut();
 }
 
-Future<void> deleteFirebaseAccount() async {
-  if (Firebase.apps.isEmpty) return;
-  await FirebaseAuth.instance.currentUser?.delete();
+/// Deletes the login for [email]. Firebase only allows it soon after signing in.
+Future<void> deleteFirebaseAccount(FirebaseWebConfig config, String? email) async {
+  const signInFirst = 'To delete your account, log out and sign in again, then try within a few minutes.';
+  await _init(config);
+  final user = FirebaseAuth.instance.currentUser;
+  // Someone who tried to sign in as another person leaves that login here.
+  if (user == null || user.email?.toLowerCase() != email?.toLowerCase()) throw ApiException(signInFirst);
+  try {
+    await user.delete();
+  } on FirebaseAuthException catch (e) {
+    if (e.code != 'requires-recent-login' && e.code != 'user-token-expired') rethrow;
+    throw ApiException(signInFirst);
+  }
 }
 
 /// Creates the Firebase account and sends a verification email. Session exchange waits until verified.

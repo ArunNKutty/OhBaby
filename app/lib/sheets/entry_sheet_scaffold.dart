@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../models/trends.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'date_time_sheet.dart';
 
 /// Opens [sheet] as a tall bottom sheet. Resolves to true when it saved.
 /// Swiping down skips [PopScope], so a sheet that must ask first turns it off.
@@ -140,37 +141,18 @@ class SheetRow extends StatelessWidget {
   }
 }
 
-/// "Start time  Today 21:20". Tapping picks a date, then a time, or only a time
-/// when [day] is set.
+/// "Start time  Today 21:20". Tapping opens the day and time wheels.
 class TimeRow extends StatelessWidget {
-  const TimeRow({super.key, required this.label, required this.value, required this.onChanged, required this.now, this.day});
+  const TimeRow({super.key, required this.label, required this.value, required this.onChanged, required this.now});
 
   final String label;
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
-  /// Read again once a time is picked, as the sheet may have been open a while.
   final DateTime Function() now;
 
-  /// The day to keep. A time still to come on it means the day before.
-  final DateTime? day;
-
   Future<void> _pick(BuildContext context) async {
-    final today = now();
-    final date = day ??
-        await showDatePicker(
-          context: context,
-          initialDate: value,
-          firstDate: today.subtract(const Duration(days: 365 * 3)),
-          lastDate: today,
-        );
-    if (date == null || !context.mounted) return;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(value));
-    if (time == null) return;
-    final latest = now();
-    var picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    if (day != null && picked.isAfter(latest)) picked = DateTime(date.year, date.month, date.day - 1, time.hour, time.minute);
-    if (picked.isAfter(latest)) picked = latest;
-    onChanged(picked);
+    final picked = await pickDateTime(context, title: label, initial: value, now: now);
+    if (picked != null) onChanged(picked);
   }
 
   @override

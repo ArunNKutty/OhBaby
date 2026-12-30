@@ -31,39 +31,73 @@ List<Entry> entriesOnDay(Iterable<Entry> all, DateTime day) =>
 List<Entry> entriesBetween(Iterable<Entry> all, DateTime from, DateTime to) =>
     all.where((e) => !e.start.isBefore(from) && e.start.isBefore(to)).toList();
 
-/// The buttons in Quick add, in the order they have before any use.
-enum QuickAction {
-  breast,
-  pump,
-  bottle,
-  wet,
-  dirty,
-  routine,
-  measurement,
-  medicine;
+/// What Quick add can log. Equally used buttons keep this order.
+enum QuickKind { breast, pump, bottle, wet, dirty, routine, measurement, medicine, dry, other }
 
-  /// Whether logging [e] is a use of this button.
-  bool covers(Entry e) => switch (this) {
-        QuickAction.breast => e.type == EntryType.breast,
-        QuickAction.pump => e.type == EntryType.pump,
-        QuickAction.bottle => e.isBottle,
-        QuickAction.wet => e.wet,
-        QuickAction.dirty => e.dirty,
-        QuickAction.routine => e.type == EntryType.routine,
-        QuickAction.measurement => e.type == EntryType.other && OtherKind.of(e.title) == OtherKind.measurement,
-        QuickAction.medicine => e.type == EntryType.other && OtherKind.of(e.title) == OtherKind.medicine,
-      };
+/// One Quick add button: a [kind], and the routine, measurement, medicine,
+/// vaccine or other thing it names. Without a name it opens the whole form.
+class QuickAction {
+  const QuickAction(this.kind, [this.name = '', this.last]);
+
+  final QuickKind kind;
+  final String name;
+
+  /// The newest entry it counted.
+  final Entry? last;
+
+  /// What closing the button remembers. Encoded, as ids are kept comma separated.
+  String get id => name.isEmpty ? kind.name : '${kind.name}:${Uri.encodeComponent(name.toLowerCase())}';
+
+  /// The buttons that logging [e] is a use of.
+  static List<QuickAction> of(Entry e) {
+    List<QuickAction> named(QuickKind kind, String name) => [if (name.isNotEmpty) QuickAction(kind, name, e)];
+    return switch (e.type) {
+      EntryType.breast => [QuickAction(QuickKind.breast, '', e)],
+      EntryType.pump => [QuickAction(QuickKind.pump, '', e)],
+      EntryType.bottle || EntryType.breastMilk => [QuickAction(QuickKind.bottle, '', e)],
+      EntryType.diaper => [
+          if (e.wet) QuickAction(QuickKind.wet, '', e),
+          if (e.dirty) QuickAction(QuickKind.dirty, '', e),
+          if (e.diaper == DiaperKind.dry) QuickAction(QuickKind.dry, '', e),
+        ],
+      EntryType.routine => named(QuickKind.routine, e.title),
+      EntryType.other => switch (OtherKind.of(e.title)) {
+          OtherKind.measurement => named(QuickKind.measurement, e.title),
+          // The name is in the value, and the dose in the unit. An entry from
+          // before doses had a field of their own has its name across both.
+          OtherKind.medicine => named(
+              QuickKind.medicine, RegExp(r'^[0-9.,]+ \S+$').hasMatch(e.unit) ? e.value : '${e.value} ${e.unit}'.trim()),
+          OtherKind.other => named(QuickKind.other, e.title),
+        },
+    };
+  }
 }
 
-/// Most used first over the 14 days before today; equal ones keep their usual
-/// order. Today does not count, so a button does not move while being used.
+/// Everything logged in the 24 hours up to [now], most often first, then the
+/// usual buttons that are not among them.
 List<QuickAction> quickAddOrder(Iterable<Entry> all, DateTime now) {
-  final recent = entriesBetween(all, DateTime(now.year, now.month, now.day - 14), dateOnly(now));
-  final uses = {for (final a in QuickAction.values) a: recent.where(a.covers).length};
-  return [...QuickAction.values]..sort((a, b) {
-      final byUse = uses[b]!.compareTo(uses[a]!);
-      return byUse != 0 ? byUse : a.index.compareTo(b.index);
-    });
+  final since = now.subtract(const Duration(hours: 24));
+  final uses = <String, int>{};
+  final used = <String, QuickAction>{};
+  for (final e in all) {
+    if (e.start.isBefore(since) || e.start.isAfter(now)) continue;
+    for (final a in QuickAction.of(e)) {
+      uses[a.id] = (uses[a.id] ?? 0) + 1;
+      final had = used[a.id];
+      if (had == null || e.start.isAfter(had.last!.start)) used[a.id] = a;
+    }
+  }
+  return [
+    ...used.values.toList()
+      ..sort((a, b) {
+        final byUse = uses[b.id]!.compareTo(uses[a.id]!);
+        if (byUse != 0) return byUse;
+        return a.kind != b.kind ? a.kind.index.compareTo(b.kind.index) : a.id.compareTo(b.id);
+      }),
+    // The usual buttons fill the row: every kind that does not need a name.
+    for (final kind in QuickKind.values)
+      if (kind != QuickKind.dry && kind != QuickKind.other && !used.containsKey(kind.name)) QuickAction(kind),
+  ];
 }
 
 /// What one day (or several) adds up to.

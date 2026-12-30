@@ -267,39 +267,47 @@ void main() {
   });
 
   group('quick add order', () {
-    DateTime ago(int days) => testNow.subtract(Duration(days: days));
+    DateTime ago(int hours) => testNow.subtract(Duration(hours: hours));
     Entry wet(DateTime at) => entry(EntryType.diaper, at, diaper: DiaperKind.wet);
-    const usual = QuickAction.values;
+    List<String> ids(List<Entry> entries) => [for (final a in quickAddOrder(entries, testNow)) a.id];
+    const usual = ['breast', 'pump', 'bottle', 'wet', 'dirty', 'routine', 'measurement', 'medicine'];
 
-    test('usual order without history, then most used first, ties as usual', () {
-      expect(quickAddOrder([], testNow), usual);
-      final order = quickAddOrder([
-        wet(ago(1)),
-        wet(ago(2)),
-        entry(EntryType.diaper, ago(3), diaper: DiaperKind.both),
-        entry(EntryType.diaper, ago(4), diaper: DiaperKind.dry),
-        entry(EntryType.breastMilk, ago(1), ml: 90),
-        entry(EntryType.bottle, ago(2), ml: 90),
-      ], testNow);
-      expect(order.take(3), [QuickAction.wet, QuickAction.bottle, QuickAction.dirty]);
-      expect(order.skip(3), QuickAction.values.where((a) => !order.take(3).contains(a)), reason: 'the unused ones keep their order');
+    test('usual order without history', () => expect(ids([]), usual));
+
+    test('each thing logged has its own button, most used first, ties in a fixed order', () {
+      final order = ids([
+        entry(EntryType.routine, ago(1), title: 'Bath'),
+        entry(EntryType.routine, ago(2), title: 'bath'),
+        entry(EntryType.routine, ago(3), title: 'Tummy time'),
+        entry(EntryType.other, ago(4), title: 'Weight', value: '4.8', unit: 'kg'),
+        entry(EntryType.diaper, ago(5), diaper: DiaperKind.both),
+        entry(EntryType.diaper, ago(6), diaper: DiaperKind.dry),
+        entry(EntryType.breastMilk, ago(7), ml: 90),
+        entry(EntryType.bottle, ago(8), ml: 90),
+        entry(EntryType.other, ago(9), title: 'Baby first', value: 'smile'),
+      ]);
+      expect(order.take(8),
+          ['bottle', 'routine:bath', 'wet', 'dirty', 'routine:tummy%20time', 'measurement:weight', 'dry', 'other:baby%20first']);
+      expect(order.skip(8), ['breast', 'pump', 'routine', 'measurement', 'medicine']);
     });
 
-    test('breastfeeds and pump sessions count', () {
+    test('a medicine is named whatever its dose, however it was logged', () {
+      Entry medicine(int hours, String value, String unit, [String title = 'Medicine']) =>
+          entry(EntryType.other, ago(hours), title: title, value: value, unit: unit);
       final order = quickAddOrder([
-        entry(EntryType.pump, ago(1)),
-        entry(EntryType.pump, ago(2)),
-        entry(EntryType.breast, ago(1)),
+        medicine(1, 'Paracetamol', '2.5 ml'),
+        medicine(2, 'paracetamol', ''),
+        medicine(3, 'Iron', 'drops'),
+        medicine(4, 'BCG', '', 'Vaccine'),
       ], testNow);
-      expect(order.take(2), [QuickAction.pump, QuickAction.breast]);
+      expect([for (final a in order.take(3)) a.name], ['Paracetamol', 'BCG', 'Iron drops']);
     });
 
-    test('counts the 14 days before today only', () {
-      final midnight = DateTime(testNow.year, testNow.month, testNow.day);
-      final first = DateTime(testNow.year, testNow.month, testNow.day - 14);
-      expect(quickAddOrder([wet(midnight), wet(first.subtract(const Duration(minutes: 1)))], testNow), usual);
-      expect(quickAddOrder([wet(first)], testNow).first, QuickAction.wet);
-      expect(quickAddOrder([wet(midnight.subtract(const Duration(minutes: 1)))], testNow).first, QuickAction.wet);
+    test('counts the last 24 hours only', () {
+      final day = ago(24);
+      expect(ids([wet(day.subtract(const Duration(minutes: 1))), wet(testNow.add(const Duration(minutes: 1)))]), usual);
+      expect(ids([wet(day)]).first, 'wet');
+      expect(ids([wet(testNow)]).first, 'wet');
     });
   });
 

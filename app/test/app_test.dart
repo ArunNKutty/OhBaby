@@ -307,10 +307,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pump'), findsNothing);
     await store.signOutLocal();
-    expect(store.hiddenQuickAdd, {QuickAction.pump});
+    expect(store.hiddenQuickAdd, {'pump'});
 
     final again = await newStore();
-    await again.setQuickAddHidden(QuickAction.pump, true);
+    await again.setQuickAddHidden('pump', true);
     await tester.pumpWidget(const SizedBox());
     await pumpApp(tester, again);
     await tester.ensureVisible(find.byTooltip('Add a quick button (1 closed)'));
@@ -325,8 +325,8 @@ void main() {
 
   testWidgets('Today: with every button closed, the list scrolls to bring the last one back', (tester) async {
     final store = await newStore();
-    for (final action in QuickAction.values) {
-      await store.setQuickAddHidden(action, true);
+    for (final kind in QuickKind.values) {
+      await store.setQuickAddHidden(kind.name, true);
     }
     phoneSize(tester);
     tester.view.physicalSize = const Size(1170, 1200);
@@ -338,10 +338,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Medicine'));
     await tester.pumpAndSettle();
-    expect(store.hiddenQuickAdd, isNot(contains(QuickAction.medicine)));
+    expect(store.hiddenQuickAdd, isNot(contains('medicine')));
   });
 
-  testWidgets('Today: quick add repeats the last routine, and opens Measurement and Medicine', (tester) async {
+  testWidgets('Today: quick add gives a routine its own button, and opens Measurement and Medicine', (tester) async {
     final store = await newStore();
     await pumpApp(tester, store);
     await showQuickAdd(tester, 'Routine');
@@ -367,6 +367,71 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('Today: ten quick buttons at most, and closing one lets the next in', (tester) async {
+    final store = await newStore();
+    // Eleven routines, the first logged most.
+    for (var i = 0; i < 11; i++) {
+      for (var n = 0; n < 12 - i; n++) {
+        await store.upsert(entry(EntryType.routine, testNow.subtract(Duration(minutes: i * 20 + n)), title: 'Routine ${i + 1}'));
+      }
+    }
+    await pumpApp(tester, store);
+    expect(find.byTooltip(RegExp('^Hide ')), findsNWidgets(10));
+    expect(find.byTooltip('Hide Routine 11, Routine'), findsNothing);
+
+    await tester.tap(find.byTooltip('Hide Routine 1, Routine'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(RegExp('^Hide ')), findsNWidgets(10));
+    expect(find.byTooltip('Hide Routine 11, Routine'), findsOneWidget);
+    // Ten others now rank above it, so + does not offer what could not show.
+    await store.setQuickAddHidden('medicine', true);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Add a quick button (1 closed)'), findsOneWidget);
+
+    await store.switchBaby('baby-2', 'Sam', team: true);
+    expect(store.hiddenQuickAdd, {'medicine'}, reason: 'a name that was logged stays with its baby');
+    await store.setQuickAddHidden('routine:bath', true);
+    await store.signOutLocal();
+    expect(store.hiddenQuickAdd, {'medicine'}, reason: 'nor does it outlive the account');
+  });
+
+  testWidgets('Today: a named medicine or measurement opens filled in, without a dose or value', (tester) async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.other, testNow.subtract(const Duration(hours: 1)), title: 'Medicine', value: 'Paracetamol', unit: '2.5 ml'));
+    await store.upsert(entry(EntryType.other, testNow.subtract(const Duration(hours: 2)), title: 'Weight', value: '10.6', unit: 'lb'));
+    await pumpApp(tester, store);
+    for (final (button, field, saved) in [('Paracetamol, Medicine', 'Dose', 2), ('Weight, Measurement', 'Weight', 3)]) {
+      final found = find.bySemanticsLabel(button);
+      await tester.ensureVisible(found);
+      await tester.pumpAndSettle();
+      await tester.tap(found);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.widgetWithText(TextField, field)).controller!.text, isEmpty);
+      expect(store.entries, hasLength(saved), reason: 'nothing is saved before it is checked');
+      if (field == 'Weight') {
+        await tester.enterText(find.widgetWithText(TextField, 'Weight'), '11');
+      }
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+    expect([for (final e in store.entries.where((e) => e.start == testNow)) (e.title, e.value, e.unit)],
+        unorderedEquals([('Medicine', 'Paracetamol', ''), ('Weight', '11', 'lb')]));
+  });
+
+  testWidgets('Today: a button for something else opens with its name, and saves nothing yet', (tester) async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.other, testNow.subtract(const Duration(hours: 1)), title: 'First smile', value: 'at Dad'));
+    await pumpApp(tester, store);
+    final button = find.bySemanticsLabel('First smile, Other');
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'First smile'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'at Dad'), findsNothing);
+    expect(store.entries, hasLength(1));
   });
 
   testWidgets('Today: a timed routine opens a draft as long as last time', (tester) async {
@@ -473,18 +538,13 @@ void main() {
     expect(find.text('Choose a side to start'), findsOneWidget);
   });
 
-  testWidgets('Today: quick add goes back to the start for a timer, and reorders at midnight', (tester) async {
+  testWidgets('Today: quick add goes back to the start for a timer', (tester) async {
     final clock = TestClock();
     final store = await newStore(clock: clock);
     await store.upsert(entry(EntryType.diaper, testNow, diaper: DiaperKind.dirty));
     await pumpApp(tester, store);
     double left(String text) => tester.getTopLeft(find.text(text).first).dx;
-    expect(left('Next: left side'), lessThan(left('Pump')), reason: "today's entries do not count yet");
-
-    clock.advance(const Duration(hours: 3));
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(left('Dirty'), lessThan(left('Next: left side')));
+    expect(left('Dirty'), lessThan(left('Next: left side')), reason: 'today counts');
 
     await showQuickAdd(tester, 'Wet');
     await store.setLiveTimer(LiveTimer(type: EntryType.pump, start: clock.now));

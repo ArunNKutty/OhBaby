@@ -163,19 +163,17 @@ class FeedingStore extends ChangeNotifier {
   /// The last bottle with an amount, for "Use last amount" and quick add.
   Entry? get lastBottle => _latest((e) => e.isBottle && e.amountMl > 0);
 
-  /// The last named routine, for quick add.
-  Entry? get lastRoutine => _latest((e) => e.type == EntryType.routine && e.title.isNotEmpty);
+  /// Quick-add buttons closed on this phone, by [QuickAction.id].
+  Set<String> get hiddenQuickAdd => {...(_meta['hidden_quick_add'] ?? '').split(',').where((id) => id.isNotEmpty)};
 
-  /// Quick-add buttons closed on this phone.
-  Set<QuickAction> get hiddenQuickAdd {
-    final names = (_meta['hidden_quick_add'] ?? '').split(',');
-    return {for (final a in QuickAction.values) if (names.contains(a.name)) a};
-  }
+  /// The closed buttons that stay when the account or baby changes: an id with a
+  /// name in it holds what was logged, which goes with them.
+  String get _closedQuickAddToKeep => hiddenQuickAdd.where((id) => !id.contains(':')).join(',');
 
-  Future<void> setQuickAddHidden(QuickAction action, bool hidden) async {
-    final next = {...hiddenQuickAdd};
-    hidden ? next.add(action) : next.remove(action);
-    await _putMeta('hidden_quick_add', next.map((a) => a.name).join(','));
+  Future<void> setQuickAddHidden(String id, bool hidden) async {
+    final next = hiddenQuickAdd;
+    hidden ? next.add(id) : next.remove(id);
+    await _putMeta('hidden_quick_add', next.join(','));
     notifyListeners();
   }
 
@@ -584,6 +582,7 @@ class FeedingStore extends ChangeNotifier {
   /// keeps, so it goes. The account, the appearance and the anonymous id stay.
   Future<void> switchBaby(String id, String name, {String? birthDate, required bool team, bool canEdit = true}) async {
     final keep = {..._meta}..removeWhere((key, _) => _babyKeys.contains(key));
+    if (keep.containsKey('hidden_quick_add')) keep['hidden_quick_add'] = _closedQuickAddToKeep;
     // A photo not sent yet exists only on this phone, so it is kept for its baby.
     final oldPhoto = _babyPhoto;
     if (oldPhoto != null) keep['photo:$_babyId'] = base64Encode(oldPhoto);
@@ -654,7 +653,7 @@ class FeedingStore extends ChangeNotifier {
   Future<void> signOutLocal() async {
     final anon = _meta['anon_id'];
     final appearance = _meta['appearance'];
-    final hiddenQuickAdd = _meta['hidden_quick_add'];
+    final closedQuickAdd = _closedQuickAddToKeep;
     // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
     _needsSignIn = false;
@@ -670,7 +669,7 @@ class FeedingStore extends ChangeNotifier {
     await _repo.setMeta('baby_name', _babyName);
     if (anon != null) await _putMeta('anon_id', anon);
     if (appearance != null) await _putMeta('appearance', appearance);
-    if (hiddenQuickAdd != null) await _putMeta('hidden_quick_add', hiddenQuickAdd);
+    if (closedQuickAdd.isNotEmpty) await _putMeta('hidden_quick_add', closedQuickAdd);
     analyticsEnabled = false;
     syncError = null;
     lastSyncedAt = null;

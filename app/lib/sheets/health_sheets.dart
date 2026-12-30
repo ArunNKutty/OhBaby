@@ -34,10 +34,13 @@ class _UnitChips extends StatelessWidget {
 /// A medicine with an optional dose, or a vaccine. The name is kept in the
 /// entry's value and the dose in its unit.
 class MedicineSheet extends StatefulWidget {
-  const MedicineSheet({super.key, required this.store, this.existing});
+  const MedicineSheet({super.key, required this.store, this.existing, this.draft});
 
   final FeedingStore store;
   final Entry? existing;
+
+  /// Fills in a new entry to check before saving.
+  final Entry? draft;
 
   @override
   State<MedicineSheet> createState() => _MedicineSheetState();
@@ -61,7 +64,7 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
   void initState() {
     super.initState();
     initMoment();
-    final e = existing;
+    final e = existing ?? widget.draft;
     if (e == null) return;
     chosen = e.title;
     final match = e.title == 'Medicine' ? _dose.firstMatch(e.unit) : null;
@@ -178,10 +181,13 @@ class _MedicineSheetState extends State<MedicineSheet> with MomentSheet {
 
 /// Weight, height, head size or temperature.
 class MeasurementSheet extends StatefulWidget {
-  const MeasurementSheet({super.key, required this.store, this.existing});
+  const MeasurementSheet({super.key, required this.store, this.existing, this.draft});
 
   final FeedingStore store;
   final Entry? existing;
+
+  /// Fills in a new entry to check before saving.
+  final Entry? draft;
 
   @override
   State<MeasurementSheet> createState() => _MeasurementSheetState();
@@ -201,7 +207,7 @@ class _MeasurementSheetState extends State<MeasurementSheet> with MomentSheet {
   void initState() {
     super.initState();
     initMoment();
-    final e = existing;
+    final e = existing ?? widget.draft;
     if (e == null) return;
     chosen = measurementPresets.firstWhere((p) => p.title == e.title);
     value.text = e.value;

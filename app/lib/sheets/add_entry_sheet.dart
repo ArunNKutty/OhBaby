@@ -13,7 +13,7 @@ import 'timer_sheets.dart';
 
 /// Opens the sheet for [type]: a new entry, or [existing] to edit. Bottles of
 /// either kind share one sheet. [kind] says which category of Other a new entry
-/// is; [draft] fills in a new routine. Resolves to true when it saved.
+/// is; [draft] fills in a new routine or Other. Resolves to true when it saved.
 Future<bool> openEntrySheet(
   BuildContext context,
   FeedingStore store,
@@ -29,9 +29,9 @@ Future<bool> openEntrySheet(
     EntryType.diaper => DiaperSheet(store: store, existing: existing),
     EntryType.routine => LabelledSheet(store: store, type: type, existing: existing, draft: draft),
     EntryType.other => switch (existing == null ? kind : OtherKind.of(existing.title)) {
-        OtherKind.medicine => MedicineSheet(store: store, existing: existing),
-        OtherKind.measurement => MeasurementSheet(store: store, existing: existing),
-        OtherKind.other => LabelledSheet(store: store, type: type, existing: existing),
+        OtherKind.medicine => MedicineSheet(store: store, existing: existing, draft: draft),
+        OtherKind.measurement => MeasurementSheet(store: store, existing: existing, draft: draft),
+        OtherKind.other => LabelledSheet(store: store, type: type, existing: existing, draft: draft),
       },
   };
   final timed = type == EntryType.breast || type == EntryType.pump;

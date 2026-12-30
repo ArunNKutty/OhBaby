@@ -22,6 +22,9 @@ class _Quick {
   final OtherKind kind;
 }
 
+/// The most buttons the row shows.
+const _limit = 10;
+
 /// The row of quick-add buttons on Today, most used first. Each can be closed,
 /// and added back from the + at the end.
 class QuickAdd extends StatelessWidget {
@@ -32,8 +35,8 @@ class QuickAdd extends StatelessWidget {
   /// Saves an entry straight away. The text says what it was.
   final void Function(Entry entry, String what) onLog;
 
-  /// Null when there is nothing to offer now: a second timer, or a bottle to
-  /// repeat before the first one.
+  /// Null when there is nothing to offer now: a second timer or sleep, or a
+  /// bottle to repeat before the first one.
   _Quick? _button(BuildContext context, QuickAction action) {
     void open(EntryType type, {OtherKind kind = OtherKind.other, Entry? draft}) => openEntrySheet(context, store, type, kind: kind, draft: draft);
     void startTimer(EntryType type) => store.setLiveTimer(LiveTimer(type: type, start: store.now()));
@@ -42,49 +45,68 @@ class QuickAdd extends StatelessWidget {
       onLog(Entry(id: store.newId(), type: type, start: at, end: at, amountMl: amountMl, diaper: diaper, title: title), what);
     }
 
-    _Quick diaper(DiaperKind kind) =>
-        _Quick(action, EntryType.diaper, 'Diaper', kind.label, () => log(EntryType.diaper, 'diaper (${kind.label.toLowerCase()})', diaper: kind));
-
+    final QuickAction(:kind, :name, :last) = action;
     final timing = store.liveTimer != null;
     final bottle = store.lastBottle;
-    final last = store.lastRoutine;
-    // A second sleep makes no sense while one is being timed.
-    final routine = last?.title == sleep && store.sleepSince != null ? null : last?.title;
 
-    /// The last timed routine again, as long as last time and ending now, to
-    /// check and save. Sleep starts empty, ready for its timer.
-    Entry timedDraft() {
-      final now = store.now();
-      final length = routine == sleep ? Duration.zero : last!.end.difference(last.start);
-      return Entry(id: '', type: EntryType.routine, start: now.subtract(length), end: now, title: routine!);
+    _Quick diaper(DiaperKind d) =>
+        _Quick(action, EntryType.diaper, 'Diaper', d.label, () => log(EntryType.diaper, 'diaper (${d.label.toLowerCase()})', diaper: d));
+
+    /// A routine as long as last time and ending now, to check and save. Sleep
+    /// starts empty, ready for its timer. Anything untimed is saved at once.
+    _Quick? routine() {
+      if (name.isEmpty) return _Quick(action, EntryType.routine, 'Routine', 'Bath, walk…', () => open(EntryType.routine));
+      // A second sleep makes no sense while one is being timed.
+      if (name == sleep && store.sleepSince != null) return null;
+      final length = last!.end.difference(last.start);
+      return _Quick(action, EntryType.routine, name, 'Routine', () {
+        if (name != sleep && length <= Duration.zero) return log(EntryType.routine, name.toLowerCase(), title: name);
+        final now = store.now();
+        final start = now.subtract(name == sleep ? Duration.zero : length);
+        open(EntryType.routine, draft: Entry(id: '', type: EntryType.routine, start: start, end: now, title: name));
+      }, icon: presetIcon(name, iconFor(EntryType.routine)));
     }
 
-    return switch (action) {
-      QuickAction.breast || QuickAction.pump when timing => null,
-      QuickAction.breast => _Quick(action, EntryType.breast, 'Breastfeed', 'Next: ${store.nextSide.name} side', () => startTimer(EntryType.breast)),
-      QuickAction.pump => _Quick(action, EntryType.pump, 'Pump', 'Timer', () => startTimer(EntryType.pump)),
-      QuickAction.bottle when bottle == null => null,
-      QuickAction.bottle => _Quick(action, bottle!.type, 'Bottle ${bottle.amountMl} ml', bottle.type.shortLabel,
+    /// The form for [category], with the name filled in: a value or a dose is
+    /// only saved once the parent has seen it.
+    _Quick other(OtherKind category, String title, String subtitle, IconData? icon) => _Quick(action, EntryType.other, title, subtitle, () {
+          final now = store.now();
+          open(EntryType.other,
+              kind: category,
+              draft: last == null
+                  ? null
+                  : Entry(
+                      id: '',
+                      type: EntryType.other,
+                      start: now,
+                      end: now,
+                      title: last.title,
+                      value: category == OtherKind.medicine ? name : '',
+                      unit: category == OtherKind.measurement ? last.unit : '',
+                    ));
+        }, icon: icon, kind: category);
+
+    return switch (kind) {
+      QuickKind.breast || QuickKind.pump when timing => null,
+      QuickKind.breast => _Quick(action, EntryType.breast, 'Breastfeed', 'Next: ${store.nextSide.name} side', () => startTimer(EntryType.breast)),
+      QuickKind.pump => _Quick(action, EntryType.pump, 'Pump', 'Timer', () => startTimer(EntryType.pump)),
+      QuickKind.bottle when bottle == null => null,
+      QuickKind.bottle => _Quick(action, bottle!.type, 'Bottle ${bottle.amountMl} ml', bottle.type.shortLabel,
           () => log(bottle.type, '${bottle.type.shortLabel.toLowerCase()} ${bottle.amountMl} ml', amountMl: bottle.amountMl)),
-      QuickAction.wet => diaper(DiaperKind.wet),
-      QuickAction.dirty => diaper(DiaperKind.dirty),
-      QuickAction.routine when routine == null => _Quick(action, EntryType.routine, 'Routine', 'Bath, walk…', () => open(EntryType.routine)),
-      QuickAction.routine when routine == sleep || last!.end.isAfter(last.start) => _Quick(
-          action, EntryType.routine, routine!, 'Routine', () => open(EntryType.routine, draft: timedDraft()),
-          icon: presetIcon(routine, iconFor(EntryType.routine))),
-      QuickAction.routine => _Quick(
-          action, EntryType.routine, routine!, 'Routine', () => log(EntryType.routine, routine.toLowerCase(), title: routine),
-          icon: presetIcon(routine, iconFor(EntryType.routine))),
-      QuickAction.measurement => _Quick(
-          action, EntryType.other, 'Measurement', 'Weight, height…', () => open(EntryType.other, kind: OtherKind.measurement),
-          icon: kindIcon(OtherKind.measurement), kind: OtherKind.measurement),
-      QuickAction.medicine => _Quick(action, EntryType.other, 'Medicine', 'Dose or vaccine', () => open(EntryType.other, kind: OtherKind.medicine),
-          icon: kindIcon(OtherKind.medicine), kind: OtherKind.medicine),
+      QuickKind.wet => diaper(DiaperKind.wet),
+      QuickKind.dirty => diaper(DiaperKind.dirty),
+      QuickKind.dry => diaper(DiaperKind.dry),
+      QuickKind.routine => routine(),
+      QuickKind.measurement => other(OtherKind.measurement, name.isEmpty ? 'Measurement' : name,
+          name.isEmpty ? 'Weight, height…' : 'Measurement', presetIcon(name, kindIcon(OtherKind.measurement)!)),
+      QuickKind.medicine => other(OtherKind.medicine, name.isEmpty ? 'Medicine' : name,
+          name.isEmpty ? 'Dose or vaccine' : last!.title, presetIcon(last?.title ?? '', kindIcon(OtherKind.medicine)!)),
+      QuickKind.other => other(OtherKind.other, name, 'Other', presetIcon(name, iconFor(EntryType.other))),
     };
   }
 
   Future<void> _addBack(BuildContext context, List<_Quick> hidden) async {
-    final action = await showModalBottomSheet<QuickAction>(
+    final id = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -104,13 +126,13 @@ class QuickAdd extends StatelessWidget {
                 title: Text(q.title, style: Theme.of(context).textTheme.titleMedium),
                 subtitle: Text(q.subtitle),
                 trailing: Icon(Icons.add_rounded, color: context.colors.ink),
-                onTap: () => Navigator.pop(context, q.action),
+                onTap: () => Navigator.pop(context, q.action.id),
               ),
           ],
         ),
       ),
     );
-    if (action != null) await store.setQuickAddHidden(action, false);
+    if (id != null) await store.setQuickAddHidden(id, false);
   }
 
   @override
@@ -118,7 +140,13 @@ class QuickAdd extends StatelessWidget {
     final c = context.colors;
     final closed = store.hiddenQuickAdd;
     final all = quickAddOrder(store.entries, store.now()).map((a) => _button(context, a)).nonNulls.toList();
-    final hidden = all.where((q) => closed.contains(q.action)).toList();
+    // A closed button is offered again only while it ranks high enough to show.
+    final shown = <_Quick>[];
+    final hidden = <_Quick>[];
+    for (final q in all) {
+      if (shown.length == _limit) break;
+      (closed.contains(q.action.id) ? hidden : shown).add(q);
+    }
     return SingleChildScrollView(
       // Back to the start when a timer begins or ends and the buttons change.
       key: ValueKey(store.liveTimer?.type),
@@ -127,12 +155,12 @@ class QuickAdd extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
         children: [
-          for (final q in all)
-            if (!closed.contains(q.action))
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: _QuickButton(q, onHide: () => store.setQuickAddHidden(q.action, true)),
-              ),
+          for (final q in shown)
+            Padding(
+              key: ValueKey(q.action.id),
+              padding: const EdgeInsets.only(right: 8),
+              child: _QuickButton(q, onHide: () => store.setQuickAddHidden(q.action.id, true)),
+            ),
           if (hidden.isNotEmpty)
             IconButton(
               tooltip: 'Add a quick button (${hidden.length} closed)',

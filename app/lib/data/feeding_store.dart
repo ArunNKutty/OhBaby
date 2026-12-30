@@ -166,6 +166,10 @@ class FeedingStore extends ChangeNotifier {
   /// Quick-add buttons closed on this phone, by [QuickAction.id].
   Set<String> get hiddenQuickAdd => {...(_meta['hidden_quick_add'] ?? '').split(',').where((id) => id.isNotEmpty)};
 
+  /// The closed buttons that stay when the account or baby changes: an id with a
+  /// name in it holds what was logged, which goes with them.
+  String get _closedQuickAddToKeep => hiddenQuickAdd.where((id) => !id.contains(':')).join(',');
+
   Future<void> setQuickAddHidden(String id, bool hidden) async {
     final next = hiddenQuickAdd;
     hidden ? next.add(id) : next.remove(id);
@@ -578,6 +582,7 @@ class FeedingStore extends ChangeNotifier {
   /// keeps, so it goes. The account, the appearance and the anonymous id stay.
   Future<void> switchBaby(String id, String name, {String? birthDate, required bool team, bool canEdit = true}) async {
     final keep = {..._meta}..removeWhere((key, _) => _babyKeys.contains(key));
+    if (keep.containsKey('hidden_quick_add')) keep['hidden_quick_add'] = _closedQuickAddToKeep;
     // A photo not sent yet exists only on this phone, so it is kept for its baby.
     final oldPhoto = _babyPhoto;
     if (oldPhoto != null) keep['photo:$_babyId'] = base64Encode(oldPhoto);
@@ -648,8 +653,7 @@ class FeedingStore extends ChangeNotifier {
   Future<void> signOutLocal() async {
     final anon = _meta['anon_id'];
     final appearance = _meta['appearance'];
-    // Ids with a name in them hold what was logged, which goes with the account.
-    final closedQuickAdd = hiddenQuickAdd.where((id) => !id.contains(':')).join(',');
+    final closedQuickAdd = _closedQuickAddToKeep;
     // First, so a running sync stops storing what belongs to the old account.
     _babyId = const Uuid().v4();
     _needsSignIn = false;

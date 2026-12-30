@@ -34,18 +34,6 @@ List<Entry> entriesBetween(Iterable<Entry> all, DateTime from, DateTime to) =>
 /// What Quick add can log. Equally used buttons keep this order.
 enum QuickKind { breast, pump, bottle, wet, dirty, routine, measurement, medicine, dry, other }
 
-/// The buttons that fill the row when less has been logged.
-const _usual = [
-  QuickKind.breast,
-  QuickKind.pump,
-  QuickKind.bottle,
-  QuickKind.wet,
-  QuickKind.dirty,
-  QuickKind.routine,
-  QuickKind.measurement,
-  QuickKind.medicine,
-];
-
 /// One Quick add button: a [kind], and the routine, measurement, medicine,
 /// vaccine or other thing it names. Without a name it opens the whole form.
 class QuickAction {
@@ -106,8 +94,9 @@ List<QuickAction> quickAddOrder(Iterable<Entry> all, DateTime now) {
         if (byUse != 0) return byUse;
         return a.kind != b.kind ? a.kind.index.compareTo(b.kind.index) : a.id.compareTo(b.id);
       }),
-    for (final kind in _usual)
-      if (!used.containsKey(kind.name)) QuickAction(kind),
+    // The usual buttons fill the row: every kind that does not need a name.
+    for (final kind in QuickKind.values)
+      if (kind != QuickKind.dry && kind != QuickKind.other && !used.containsKey(kind.name)) QuickAction(kind),
   ];
 }
 

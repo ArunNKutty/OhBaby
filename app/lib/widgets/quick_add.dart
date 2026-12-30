@@ -140,8 +140,13 @@ class QuickAdd extends StatelessWidget {
     final c = context.colors;
     final closed = store.hiddenQuickAdd;
     final all = quickAddOrder(store.entries, store.now()).map((a) => _button(context, a)).nonNulls.toList();
-    final shown = all.where((q) => !closed.contains(q.action.id)).take(_limit);
-    final hidden = all.where((q) => closed.contains(q.action.id)).toList();
+    // A closed button is offered again only while it ranks high enough to show.
+    final shown = <_Quick>[];
+    final hidden = <_Quick>[];
+    for (final q in all) {
+      if (shown.length == _limit) break;
+      (closed.contains(q.action.id) ? hidden : shown).add(q);
+    }
     return SingleChildScrollView(
       // Back to the start when a timer begins or ends and the buttons change.
       key: ValueKey(store.liveTimer?.type),

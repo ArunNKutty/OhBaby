@@ -385,8 +385,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip(RegExp('^Hide ')), findsNWidgets(10));
     expect(find.byTooltip('Hide Routine 11, Routine'), findsOneWidget);
+    // Ten others now rank above it, so + does not offer what could not show.
+    await store.setQuickAddHidden('medicine', true);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Add a quick button (1 closed)'), findsOneWidget);
+
+    await store.switchBaby('baby-2', 'Sam', team: true);
+    expect(store.hiddenQuickAdd, {'medicine'}, reason: 'a name that was logged stays with its baby');
+    await store.setQuickAddHidden('routine:bath', true);
     await store.signOutLocal();
-    expect(store.hiddenQuickAdd, isEmpty, reason: 'a name that was logged does not outlive the account');
+    expect(store.hiddenQuickAdd, {'medicine'}, reason: 'nor does it outlive the account');
   });
 
   testWidgets('Today: a named medicine or measurement opens filled in, without a dose or value', (tester) async {
@@ -410,6 +418,20 @@ void main() {
     }
     expect([for (final e in store.entries.where((e) => e.start == testNow)) (e.title, e.value, e.unit)],
         unorderedEquals([('Medicine', 'Paracetamol', ''), ('Weight', '11', 'lb')]));
+  });
+
+  testWidgets('Today: a button for something else opens with its name, and saves nothing yet', (tester) async {
+    final store = await newStore();
+    await store.upsert(entry(EntryType.other, testNow.subtract(const Duration(hours: 1)), title: 'First smile', value: 'at Dad'));
+    await pumpApp(tester, store);
+    final button = find.bySemanticsLabel('First smile, Other');
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'First smile'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'at Dad'), findsNothing);
+    expect(store.entries, hasLength(1));
   });
 
   testWidgets('Today: a timed routine opens a draft as long as last time', (tester) async {

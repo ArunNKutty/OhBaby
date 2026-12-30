@@ -41,8 +41,7 @@ class _TodayScreenState extends State<TodayScreen> {
   final Set<String> _pendingDelete = {};
 
   /// Repaints each second while a timer runs, so its card counts.
-  /// Also repaints when the date changes, so Quick add does not reorder under
-  /// the first tap of the new day.
+  /// Also repaints when the date changes, for the day's title and totals.
   Timer? _tick;
 
   /// The date on screen was last drawn for.

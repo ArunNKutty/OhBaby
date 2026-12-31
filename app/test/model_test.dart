@@ -314,10 +314,11 @@ void main() {
       final order = ids([
         routine(ago(2), 'Bath'),
         // Used most of all, but more than a day before the latest entry.
-        for (var i = 0; i < 3; i++) wet(ago(27)),
+        for (var i = 0; i < 3; i++) wet(ago(40)),
+        // Later than the wet ones, though a routine sorts after them by kind.
         routine(ago(30), 'Tummy time'),
       ]);
-      expect(order.take(3), ['routine:bath', 'wet', 'routine:tummy%20time']);
+      expect(order.take(3), ['routine:bath', 'routine:tummy%20time', 'wet']);
       // Exactly 24 hours before the latest still counts.
       expect(ids([routine(ago(2), 'Bath'), wet(ago(26)), wet(ago(26))]).first, 'wet');
     });

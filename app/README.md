@@ -16,7 +16,7 @@ A simple Flutter app for logging a baby's feedings and seeing daily and weekly s
   - **Also**: pumping, diapers, routines (total, start and end; Sleep has a timer), medicine and vaccines (name and dose), measurements (with a choice of units), and Other for baby firsts or anything else.
   - Every entry has a start and end date/time and optional notes.
 - **Two tabs**
-  - **Today** (landing page): the running timer, up to 10 *Quick add* buttons, what was logged most in the last 24 hours first (× hides one, + brings it back), the time of the last feeding, today's totals and the list of entries. Arrows step back through earlier days. Tap a feeding to edit it, swipe left to delete it (with undo).
+  - **Today** (landing page): the running timer, up to 10 *Quick add* buttons, what was logged most in the 24 hours up to the latest entry first, then anything logged before, latest first (× hides one, + brings it back), the time of the last feeding, today's totals and the list of entries. Arrows step back through earlier days. Tap a feeding to edit it, swipe left to delete it (with undo).
   - **Week**: the average per day for breastfeeding, formula and breast milk by bottle, the change on last week, and a small line showing the last 8 weeks. Below that is a list of the days; tap one to open it on the Today tab. Current-week averages count finished days only.
 - The baby's name can be edited by tapping it.
 - Data is stored on the device with `shared_preferences`.

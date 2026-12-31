@@ -303,11 +303,29 @@ void main() {
       expect([for (final a in order.take(3)) a.name], ['Paracetamol', 'BCG', 'Iron drops']);
     });
 
-    test('counts the last 24 hours only', () {
-      final day = ago(24);
-      expect(ids([wet(day.subtract(const Duration(minutes: 1))), wet(testNow.add(const Duration(minutes: 1)))]), usual);
-      expect(ids([wet(day)]).first, 'wet');
-      expect(ids([wet(testNow)]).first, 'wet');
+    Entry routine(DateTime at, String title) => entry(EntryType.routine, at, title: title);
+
+    test('a quiet day leaves the row as it was', () {
+      // Ranked by use, not by time: the bath was logged last.
+      final history = [wet(ago(75)), wet(ago(75)), routine(ago(74), 'Bath')];
+      expect(ids(history).take(2), ['wet', 'routine:bath']);
+    });
+
+    test('counts 24 hours back from the latest entry; older buttons follow, latest first', () {
+      final order = ids([
+        routine(ago(2), 'Bath'),
+        // Used most of all, but more than a day before the latest entry.
+        for (var i = 0; i < 3; i++) wet(ago(40)),
+        // Later than the wet ones, though a routine sorts after them by kind.
+        routine(ago(30), 'Tummy time'),
+      ]);
+      expect(order.take(3), ['routine:bath', 'routine:tummy%20time', 'wet']);
+      // Exactly 24 hours before the latest still counts.
+      expect(ids([routine(ago(2), 'Bath'), wet(ago(26)), wet(ago(26))]).first, 'wet');
+    });
+
+    test('entries in the future are left out', () {
+      expect(ids([wet(testNow.add(const Duration(minutes: 1)))]), usual);
     });
   });
 

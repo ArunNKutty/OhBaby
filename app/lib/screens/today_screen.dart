@@ -286,12 +286,12 @@ class _EverySecond extends StatefulWidget {
 }
 
 class _EverySecondState extends State<_EverySecond> {
-  late final Timer _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  late final Timer _tick;
 
   @override
   void initState() {
     super.initState();
-    _tick;
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
   }
 
   @override

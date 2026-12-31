@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// restoreSkip is how far Restore moves change numbers past the backup's last.
+const restoreSkip = 1_000_000
+
 // S3 is the access to the bucket backups are written to.
 type S3 struct{ KeyID, Secret, Endpoint, Region string }
 
@@ -91,7 +94,8 @@ func (s *Store) Backup(ctx context.Context, dest string) error {
 	return nil
 }
 
-// Restore loads a Backup into a database that has no accounts yet.
+// Restore loads a Backup into a database that has no accounts yet. After a
+// failure it can be run again.
 func (s *Store) Restore(ctx context.Context, src string) error {
 	var users int
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil {
@@ -105,12 +109,22 @@ func (s *Store) Restore(ctx context.Context, src string) error {
 		return err
 	}
 	for _, table := range tables {
-		if err := s.restoreTable(ctx, table, src+"/"+table+".parquet"); err != nil {
+		// An earlier try may have left rows behind.
+		err := s.exec(ctx, "DELETE FROM "+table)
+		if err == nil {
+			err = s.restoreTable(ctx, table, src+"/"+table+".parquet")
+		}
+		if err != nil {
+			// Accounts are what make Restore refuse to run.
+			_ = s.exec(ctx, "DELETE FROM users")
 			return fmt.Errorf("restore %s: %w", table, err)
 		}
 	}
-	// New changes must get higher numbers than the restored ones, or phones
-	// would never pull them.
+	// New changes must get higher numbers than any a phone has seen, or it would
+	// never pull them. Phones saw changes made after the backup, so go well past.
+	//
+	// shortcut: covers a million changes since the backup; raise it if a day
+	// ever holds more.
 	var last int64
 	if err := s.db.QueryRowContext(ctx, `SELECT greatest(
 		(SELECT coalesce(max(change_no), 0) FROM entries),
@@ -118,7 +132,7 @@ func (s *Store) Restore(ctx context.Context, src string) error {
 		(SELECT coalesce(max(greatest(last_change, photo_version)), 0) FROM babies))`).Scan(&last); err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `SELECT max(nextval('change_seq')) FROM range(?)`, last)
+	_, err = s.db.ExecContext(ctx, `SELECT max(nextval('change_seq')) FROM range(?)`, last+restoreSkip)
 	return err
 }
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -37,7 +38,21 @@ func TestBackupRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A phone may have seen changes made after the backup was taken.
+	later := saved.ChangeNo + 500
+
 	to := open()
+	// A restore that fails part way can be run again.
+	users := filepath.Join(dir, "users.parquet")
+	if err := os.Rename(users, users+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := to.Restore(ctx, dir); err == nil {
+		t.Fatal("restored without the accounts")
+	}
+	if err := os.Rename(users+".away", users); err != nil {
+		t.Fatal(err)
+	}
 	if err := to.Restore(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +63,12 @@ func TestBackupRestores(t *testing.T) {
 	// A change after the restore is newer than everything restored.
 	entry.ID = "00000000-0000-4000-a000-000000000002"
 	after, err := to.UpsertEntry(ctx, user, entry, nil)
-	if err != nil || after.ChangeNo <= saved.ChangeNo {
-		t.Fatalf("change %d is not after %d: %v", after.ChangeNo, saved.ChangeNo, err)
+	if err != nil || after.ChangeNo <= later {
+		t.Fatalf("change %d is not after %d: %v", after.ChangeNo, later, err)
+	}
+	gone, err := to.DeleteEntry(ctx, user, baby, entry.ID, now)
+	if err != nil || gone.Notes != "" || gone.Title != "" || gone.Value != "" || gone.Unit != "" {
+		t.Fatalf("a delete kept its texts: %+v %v", gone, err)
 	}
 	if err := to.Restore(ctx, dir); err == nil {
 		t.Fatal("restored over accounts")

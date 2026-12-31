@@ -8,12 +8,16 @@ const CACHE = 'ohbaby-app';
 const ours = (url) =>
   url.origin === location.origin && !/^\/(v1|__|healthz)(\/|$)/.test(url.pathname);
 
-async function fresh(url, key) {
+// keep() lets a copy be written after the answer is on its way.
+async function fresh(url, key, keep) {
   const cache = await caches.open(CACHE);
   try {
     // Asks the server even when the browser holds an old copy.
     const response = await fetch(url, { cache: 'no-cache' });
-    if (response.status === 200) await cache.put(key, response.clone());
+    // A copy that cannot be written, on a full phone, must not lose the answer.
+    if (response.status === 200) keep(cache.put(key, response.clone()).catch(() => {}));
+    // A server that is restarting is as good as no connection.
+    if (response.status >= 500) return (await cache.match(key)) ?? response;
     return response;
   } catch (error) {
     const kept = await cache.match(key);
@@ -30,11 +34,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || !ours(url)) return;
   // Every page is the same app, and its address may carry a one-time code.
-  event.respondWith(fresh(request.url, request.mode === 'navigate' ? '/' : request.url));
+  const key = request.mode === 'navigate' ? '/' : request.url;
+  event.respondWith(fresh(request.url, key, (copy) => event.waitUntil(copy)));
 });
 
 // The first visit loads its files before this worker is in charge.
 self.addEventListener('message', (event) => {
   const urls = event.data.map((u) => new URL(u, location.origin)).filter(ours);
-  event.waitUntil(Promise.allSettled(urls.map((u) => fresh(u.href, u.pathname === '/' ? '/' : u.href))));
+  const writes = [];
+  const keep = (copy) => writes.push(copy);
+  const fetches = urls.map((u) => fresh(u.href, u.pathname === '/' ? '/' : u.href, keep));
+  event.waitUntil(Promise.allSettled(fetches).then(() => Promise.all(writes)));
 });

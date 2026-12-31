@@ -73,16 +73,19 @@ class QuickAction {
   }
 }
 
-/// Everything logged in the 24 hours up to [now], most often first, then the
-/// usual buttons that are not among them.
+/// Everything ever logged, then the usual buttons that are not among them. Most
+/// often used comes first, counted over the 24 hours up to the latest entry, so a
+/// quiet day leaves the row as it was. What was not used then follows, latest first.
 List<QuickAction> quickAddOrder(Iterable<Entry> all, DateTime now) {
-  final since = now.subtract(const Duration(hours: 24));
+  final logged = all.where((e) => !e.start.isAfter(now)).toList();
+  final latest = logged.fold<DateTime?>(null, (d, e) => d == null || e.start.isAfter(d) ? e.start : d);
+  final since = latest?.subtract(const Duration(hours: 24));
   final uses = <String, int>{};
   final used = <String, QuickAction>{};
-  for (final e in all) {
-    if (e.start.isBefore(since) || e.start.isAfter(now)) continue;
+  for (final e in logged) {
+    final recent = !e.start.isBefore(since!);
     for (final a in QuickAction.of(e)) {
-      uses[a.id] = (uses[a.id] ?? 0) + 1;
+      if (recent) uses[a.id] = (uses[a.id] ?? 0) + 1;
       final had = used[a.id];
       if (had == null || e.start.isAfter(had.last!.start)) used[a.id] = a;
     }
@@ -90,8 +93,12 @@ List<QuickAction> quickAddOrder(Iterable<Entry> all, DateTime now) {
   return [
     ...used.values.toList()
       ..sort((a, b) {
-        final byUse = uses[b.id]!.compareTo(uses[a.id]!);
+        final byUse = (uses[b.id] ?? 0).compareTo(uses[a.id] ?? 0);
         if (byUse != 0) return byUse;
+        if (!uses.containsKey(a.id)) {
+          final byTime = b.last!.start.compareTo(a.last!.start);
+          if (byTime != 0) return byTime;
+        }
         return a.kind != b.kind ? a.kind.index.compareTo(b.kind.index) : a.id.compareTo(b.id);
       }),
     // The usual buttons fill the row: every kind that does not need a name.

@@ -1,5 +1,14 @@
+# An emailed password link carries a one-time code in its address. Keep those
+# requests out of the log, and leave the referrer out so no other line has it.
+map $arg_oobCode $loggable {
+    "" 1;
+    default 0;
+}
+log_format noreferrer '$remote_addr [$time_local] "$request" $status $body_bytes_sent "$http_user_agent" "$http_x_forwarded_for"';
+
 server {
     listen ${PORT};
+    access_log /var/log/nginx/access.log noreferrer if=$loggable;
     server_name _;
     root /usr/share/nginx/html;
     client_max_body_size 2m;

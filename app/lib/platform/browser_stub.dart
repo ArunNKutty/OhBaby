@@ -22,7 +22,10 @@ void writeTabValue(String key, String? value) {
   }
 }
 
-void redirectBrowser(String url) {}
+/// Where the last redirect went, for tests.
+String? stubRedirect;
+
+void redirectBrowser(String url) => stubRedirect = url;
 
 void replaceBrowserUrl(String url) {}
 

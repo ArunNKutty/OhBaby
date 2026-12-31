@@ -24,6 +24,7 @@ import '../widgets/relationship_picker.dart';
 import 'join_family.dart';
 import 'login_screen.dart';
 import 'main_shell.dart';
+import 'password_screens.dart';
 
 /// Multi-step onboarding for new accounts, invite links, and signed-in parents.
 class OnboardingFlow extends StatefulWidget {
@@ -33,6 +34,7 @@ class OnboardingFlow extends StatefulWidget {
     required this.kind,
     this.initialStep = 0,
     this.googleReturn,
+    this.signIn = false,
     this.pickPhoto,
   });
 
@@ -42,6 +44,9 @@ class OnboardingFlow extends StatefulWidget {
 
   /// Set when Google's page just sent the parent back: see [takeGoogleReturn].
   final String? googleReturn;
+
+  /// Open the account step as "Welcome back".
+  final bool signIn;
 
   /// Replaces the photo picker in tests.
   final Future<XFile?> Function()? pickPhoto;
@@ -68,7 +73,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool _awaitingEmailVerification = false;
 
   /// The account step shows "Welcome back" instead of "Create your account".
-  late bool _signIn = widget.googleReturn == 'login';
+  late bool _signIn = widget.signIn || widget.googleReturn == 'login';
 
   /// Where the back arrow on "Welcome back" leads.
   int _beforeSignIn = 0;
@@ -222,7 +227,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   Future<void> _createAccount() async {
     if (_parentName.text.trim().isEmpty) return _fail('Enter your name.');
     if (!_email.text.contains('@') || _password.text.length < 8) {
-      return _fail('Enter a valid email and a password of at least 8 characters.');
+      return _fail(weakAccountMessage);
     }
     await _run(() async {
       await signUpWithEmailPassword(await _web(), _email.text, _password.text);
@@ -384,6 +389,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           // On "Welcome back" the button belongs above the Google one.
           button: signingIn ? button : null,
           onSwitch: _busy ? null : () => _goTo(accountStep, signIn: !signingIn),
+          onForgot: _busy ? null : () => openForgotPassword(context, store, _email.text),
         ),
       relationshipStep => _RelationshipStep(
           name: store.userDisplayName.isEmpty ? _parentName : null,
@@ -674,6 +680,7 @@ class _AccountStep extends StatelessWidget {
     required this.onGoogle,
     required this.button,
     required this.onSwitch,
+    required this.onForgot,
   });
 
   final TextEditingController? name;
@@ -684,6 +691,7 @@ class _AccountStep extends StatelessWidget {
   final VoidCallback? onGoogle;
   final Widget? button;
   final VoidCallback? onSwitch;
+  final VoidCallback? onForgot;
 
   @override
   Widget build(BuildContext context) {
@@ -699,18 +707,37 @@ class _AccountStep extends StatelessWidget {
                     : 'An account keeps everything you log safe, and lets family join you later.',
               )
             : const _Heading('Welcome back', 'Sign in to pick up where you left off.'),
-        AccountFields(name: name, email: email, password: password, error: error, onSubmit: onSubmit),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: onSwitch,
-            child: Text(creating ? 'Already have an account? Sign in' : 'New here? Create an account'),
-          ),
+        AccountFields(
+          name: name,
+          email: email,
+          password: password,
+          error: error,
+          onSubmit: onSubmit,
+          onForgot: onForgot,
         ),
-        if (button != null) ...[const SizedBox(height: 12), button!, const SizedBox(height: 16)] else const SizedBox(height: 8),
-        GoogleOption(label: creating ? 'Sign up with Google' : 'Continue with Google', onPressed: onGoogle),
+        // "Welcome back": the button, then Google, then the way to a new account.
+        if (!creating) ...[
+          const SizedBox(height: 12),
+          button!,
+          const SizedBox(height: 16),
+          GoogleOption(label: 'Continue with Google', onPressed: onGoogle),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 12),
+          Center(child: TextButton(onPressed: onSwitch, child: const Text('New here? Create an account'))),
+        ] else ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: onSwitch,
+              child: const Text('Already have an account? Sign in'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          GoogleOption(label: 'Sign up with Google', onPressed: onGoogle),
+        ],
       ],
     );
   }

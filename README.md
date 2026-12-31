@@ -133,6 +133,7 @@ In the [Firebase console](https://console.firebase.google.com/):
 2. Authentication → Sign-in method → enable **Google**.
 3. Authentication → Settings → Authorized domains: add `localhost`, `127.0.0.1`, and the Railway web hostname (no `https://`, no port).
 4. Project settings → Your apps → add a **Web** app and copy its config.
+5. For **Forgot password?**, keep **Email/Password** enabled, then Authentication → Templates → edit any template → **Customize action URL** → the site's address, for example `https://YOUR_WEB_DOMAIN/`. The reset link then opens the app's own new-password screen; until then it opens Firebase's page. The address applies to the verification email too, which the app also handles. Under Authentication → Settings → Password policy, set a minimum of 8 so Firebase's page matches the app.
 
 | Name | Value |
 | --- | --- |

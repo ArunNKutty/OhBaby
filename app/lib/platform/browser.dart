@@ -68,3 +68,28 @@ String? takeGoogleReturn() {
   saveGoogleReturn(null);
   return form;
 }
+
+/// What a link in one of Firebase's emails asks for: 'resetPassword' or
+/// 'verifyEmail', and its one-time code.
+typedef EmailAction = ({String mode, String code});
+
+EmailAction? _emailAction;
+
+/// The code lets whoever holds it change the password, so it stays in memory
+/// only and leaves the address bar at once.
+void captureEmailAction([Uri? url]) {
+  final link = url ?? Uri.base;
+  final mode = link.queryParameters['mode'], code = link.queryParameters['oobCode'];
+  if (mode == null || code == null || code.isEmpty) return;
+  // The console has one address for every kind of email, so anything else, such
+  // as undoing an email change, goes on to Firebase's own page.
+  if (mode != 'resetPassword' && mode != 'verifyEmail') return redirectBrowser('/__/auth/action?${link.query}');
+  replaceBrowserUrl('/');
+  _emailAction = (mode: mode, code: code);
+}
+
+EmailAction? takeEmailAction() {
+  final action = _emailAction;
+  _emailAction = null;
+  return action;
+}

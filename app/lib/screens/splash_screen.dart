@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../onboarding/onboarding.dart';
 import 'main_shell.dart';
 import 'onboarding_flow.dart';
+import 'password_screens.dart';
 
 /// Shown on every launch until on-device storage opens, as the saved session
 /// lives there. Then the log for a signed-in user or the login page for
@@ -26,6 +27,8 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen> {
   final _googleReturn = takeGoogleReturn();
+  final _emailAction = takeEmailAction();
+  late final _resetting = _emailAction?.mode == 'resetPassword';
 
   @override
   void initState() {
@@ -48,8 +51,9 @@ class _SplashScreenState extends State<SplashScreen> {
       home = OnboardingFlow(
         store: store,
         kind: resolveOnboardingKind(store, signedIn: false),
-        initialStep: _googleReturn == null && !interestPending ? 0 : accountStep,
+        initialStep: _googleReturn == null && !interestPending && !_resetting ? 0 : accountStep,
         googleReturn: _googleReturn,
+        signIn: _resetting,
       );
     } else if (needsOnboarding(store)) {
       home = OnboardingFlow(
@@ -61,7 +65,9 @@ class _SplashScreenState extends State<SplashScreen> {
     } else {
       home = MainShell(store: store);
     }
-    Navigator.of(context).pushReplacement(
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    navigator.pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 300),
         pageBuilder: (_, __, ___) => home,
@@ -69,6 +75,14 @@ class _SplashScreenState extends State<SplashScreen> {
             FadeTransition(opacity: animation, child: child),
       ),
     );
+    // A link from an email: it opens over the screen they would have seen anyway.
+    switch (_emailAction) {
+      case (mode: 'resetPassword', :final code):
+        navigator.push(MaterialPageRoute<void>(builder: (_) => NewPasswordScreen(store: store, code: code)));
+      case (mode: _, :final code):
+        unawaited(confirmEmailLink(store, messenger, code));
+      case null:
+    }
   }
 
   Future<void> _storageReady() {

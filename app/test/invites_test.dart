@@ -463,6 +463,29 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
+  test('a change made while a sync runs is sent straight after it', () async {
+    final store = await newStore();
+    final sent = <int>[];
+    final sync = SyncService(store);
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.url.path == '/v1/babies') return json({'babies': [{'id': store.babyId, 'name': 'Bea', 'role': 'owner'}]});
+      if (req.method == 'PUT' && req.url.path.contains('/entries/')) {
+        sent.add((jsonDecode(req.body) as Map<String, dynamic>)['amount_ml'] as int);
+        if (sent.length == 1) {
+          await store.upsert(entry(EntryType.bottle, testNow.add(const Duration(minutes: 1)), ml: 90));
+          await sync.syncNow(); // Returns at once: one is running.
+        }
+        return json(const {});
+      }
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    await store.upsert(entry(EntryType.bottle, testNow, ml: 120));
+    await sync.syncNow();
+    expect(sent, [120, 90]);
+    expect(store.outbox, isEmpty);
+  });
+
   test('losing access goes back to the account’s own baby', () async {
     final store = await newStore();
     final own = store.babyId;
@@ -482,7 +505,7 @@ void main() {
     expect(store.entries, isEmpty, reason: 'the family’s entries are not kept');
     expect(store.appointments, isEmpty);
     expect(store.liveTimer, isNull);
-    expect(requests.last, 'GET /v1/babies/$own/photo');
+    expect(requests, contains('GET /v1/babies/$own/photo'), reason: 'the whole sync goes on with the own baby');
   });
 
   test('losing access without a baby of its own starts a new one', () async {

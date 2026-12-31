@@ -337,8 +337,11 @@ void main() {
       ];
       await SyncService(store).syncNow();
       expect(store.syncError, isNull);
-      expect(server.requests.map(Uri.decodeFull),
-          ['PUT mine', 'DELETE gone?at=${testNow.toUtc().toIso8601String()}', 'GET appointments?since=0', 'GET photo?have=0']);
+      final sent = server.requests.map(Uri.decodeFull).toList();
+      final delete = 'DELETE gone?at=${testNow.toUtc().toIso8601String()}';
+      expect(sent, unorderedEquals(['PUT mine', delete, 'GET appointments?since=0', 'GET photo?have=0']));
+      final asked = sent.indexOf('GET appointments?since=0');
+      expect([sent.indexOf('PUT mine') < asked, sent.indexOf(delete) < asked], [true, true], reason: 'changes go before the list is asked for');
       expect(store.outbox, isEmpty);
       expect(store.appointments.map((a) => a.id), ['mine', 'theirs']);
 
@@ -347,7 +350,7 @@ void main() {
         {...visit('theirs', testNow).toJson(), 'deleted': true},
       ];
       await SyncService(store).syncNow();
-      expect(server.requests, ['GET appointments?since=7', 'GET photo?have=0']);
+      expect(server.requests, unorderedEquals(['GET appointments?since=7', 'GET photo?have=0']));
       expect(store.appointments.map((a) => a.id), ['mine']);
     });
 
@@ -403,7 +406,7 @@ void main() {
       ..duringGet = store.signOutLocal;
     store.api = server.client(store);
     await SyncService(store).syncNow();
-    expect(server.requests, hasLength(1));
+    expect(server.requests, unorderedEquals(['GET appointments?since=0', 'GET photo?have=0']), reason: 'only what was already on its way');
     expect(store.appointments, isEmpty);
     expect(store.appointmentsSyncToken, '0');
   });

@@ -49,7 +49,7 @@ class _FamilyCardState extends State<FamilyCard> {
     );
     if (!mounted || confirmed != true) return;
     try {
-      await SyncService(store).revokeInvite(invite.id);
+      await whileBusy(context, () => SyncService(store).revokeInvite(invite.id));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not confirm removal. Check the family list and retry.')));

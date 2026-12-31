@@ -49,6 +49,7 @@ void main() {
       await tester.tap(find.text('Delete'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      expect(find.bySemanticsLabel('Please wait'), findsNothing, reason: 'the spinner goes when the server has answered');
     }
 
     await delete();

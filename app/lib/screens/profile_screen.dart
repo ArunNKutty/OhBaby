@@ -10,6 +10,7 @@ import '../models/entry.dart';
 import '../models/trends.dart';
 import '../sheets/invite_sheet.dart';
 import '../sync/api_client.dart';
+import '../sync/sync_service.dart';
 import '../theme.dart';
 import '../widgets/baby_photo_button.dart';
 import '../widgets/common.dart';
@@ -86,8 +87,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
-    await store.performSync?.call();
+    if (confirmed != true || !mounted) return;
+    // A save may still be backing up: wait for it, then send what is left.
+    await whileBusy(context, SyncService(store).syncAfterRunning);
     if (!mounted) return;
     if (store.outbox.isNotEmpty || store.babyDirty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sync your unsaved changes before logging out.')));
@@ -114,13 +116,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
-    if (confirmed != true || store.accessToken == null) return;
+    if (confirmed != true || !mounted || store.accessToken == null) return;
     try {
-      if (!_loginDeleted) {
-        await widget.deleteLogin(webConfig(store, await store.api!.firebaseStatus()), store.userEmail);
-        _loginDeleted = true;
-      }
-      await store.api!.deleteAccount(store.accessToken!);
+      await whileBusy(context, () async {
+        if (!_loginDeleted) {
+          await widget.deleteLogin(webConfig(store, await store.api!.firebaseStatus()), store.userEmail);
+          _loginDeleted = true;
+        }
+        await store.api!.deleteAccount(store.accessToken!);
+      });
     } catch (e) {
       if (!mounted) return;
       final message = e is ApiException ? e.message : 'Could not delete your account. Check your connection and try again.';

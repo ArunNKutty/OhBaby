@@ -330,3 +330,19 @@ class _TextDialogState extends State<_TextDialog> {
     );
   }
 }
+
+/// Runs [work] behind a spinner that takes the taps until it is done.
+Future<T> whileBusy<T>(BuildContext context, Future<T> Function() work) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final spinner = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(canPop: false, child: Center(child: CircularProgressIndicator(semanticsLabel: 'Please wait'))),
+  );
+  navigator.push(spinner);
+  try {
+    return await work();
+  } finally {
+    if (spinner.isActive) navigator.removeRoute(spinner);
+  }
+}

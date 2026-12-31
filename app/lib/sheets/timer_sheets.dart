@@ -110,8 +110,17 @@ mixin _TimedSheet<T extends StatefulWidget> on State<T> {
     if (mounted) Navigator.pop(context, false);
   }
 
+  bool _saving = false;
+
   Future<void> finish(Entry entry) async {
-    await store.upsert(entry, base: existing);
+    if (_saving) return; // A second tap on Save would log it twice.
+    _saving = true;
+    try {
+      await store.upsert(entry, base: existing);
+    } catch (_) {
+      _saving = false;
+      rethrow;
+    }
     if (persist) await store.setLiveTimer(null);
     store.track('entry_saved', {'type': entry.type.name, 'edit': existing != null});
     if (mounted) Navigator.pop(context, true);

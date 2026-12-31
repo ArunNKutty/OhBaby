@@ -145,6 +145,48 @@ void main() {
     expect(store.entries, isEmpty);
   });
 
+  testWidgets('Today: Save closes without waiting for the backup, and a double tap logs once', (tester) async {
+    final store = await newStore();
+    var backups = 0;
+    store.performSync = () {
+      backups++;
+      return Completer<void>().future; // A server that never answers.
+    };
+    await pumpApp(tester, store);
+    await tester.tap(find.byTooltip('Add an entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diaper').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wet').last);
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save'), findsNothing);
+    expect(store.entries, hasLength(1));
+    expect(backups, 1);
+  });
+
+  testWidgets('Today: a double tap on a quick button logs once', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await pumpApp(tester, store);
+    await showQuickAdd(tester, 'Wet');
+    final wet = find.bySemanticsLabel('Diaper, Wet');
+    await tester.tap(wet);
+    await tester.tap(wet);
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(1));
+
+    clock.advance(const Duration(seconds: 2));
+    // It moved to the front of the row after the first tap.
+    await tester.ensureVisible(wet);
+    await tester.pumpAndSettle();
+    await tester.tap(wet);
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(2));
+  });
+
   testWidgets('Today: quick add repeats the last bottle', (tester) async {
     final store = await newStore();
     await store.upsert(entry(EntryType.bottle, testNow.subtract(const Duration(hours: 2)), ml: 150));

@@ -306,7 +306,8 @@ void main() {
     Entry routine(DateTime at, String title) => entry(EntryType.routine, at, title: title);
 
     test('a quiet day leaves the row as it was', () {
-      final history = [routine(ago(75), 'Bath'), wet(ago(74)), wet(ago(73))];
+      // Ranked by use, not by time: the bath was logged last.
+      final history = [wet(ago(75)), wet(ago(75)), routine(ago(74), 'Bath')];
       expect(ids(history).take(2), ['wet', 'routine:bath']);
     });
 

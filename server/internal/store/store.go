@@ -106,9 +106,9 @@ type Store struct {
 	connector *duckdb.Connector
 	remote    bool
 
-	// changing lets one change to baby data run at a time in this process, so
-	// they never conflict here; between servers, writeChange retries.
-	changing sync.Mutex
+	// changing holds a lock per baby, so one change to a baby's data runs at a
+	// time in this process; between servers, writeChange retries.
+	changing sync.Map
 }
 
 var (
@@ -288,8 +288,9 @@ func (s *Store) writeChange(ctx context.Context, babyID string, stmts ...stmt) e
 		}
 		return tx.Commit()
 	}
-	s.changing.Lock()
-	defer s.changing.Unlock()
+	lock, _ := s.changing.LoadOrStore(babyID, new(sync.Mutex))
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	var err error
 	for i := 0; i < 10; i++ {
 		if err = try(); err == nil || !isConflict(err) {
@@ -459,6 +460,11 @@ func (s *Store) RotateRefresh(ctx context.Context, oldHash, newID, newHash strin
 		return "", err
 	}
 	return string(userID), nil
+}
+
+// RevokeRefresh ends one session, for logging out.
+func (s *Store) RevokeRefresh(ctx context.Context, hash string) error {
+	return s.exec(ctx, `UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`, time.Now().UTC(), hash)
 }
 
 func (s *Store) RevokeUserTokens(ctx context.Context, userID string) error {
@@ -687,7 +693,8 @@ func (s *Store) DeleteEntry(ctx context.Context, userID, babyID, entryID string,
 	if existing.DeletedAt == nil {
 		if err := s.writeChange(ctx, babyID, stmt{`
 			UPDATE entries
-			SET deleted_at = ?, updated_at = ?, change_no = ` + changeNo + `
+			SET title = '', value = '', unit = '', notes = '',
+				deleted_at = ?, updated_at = ?, change_no = ` + changeNo + `
 			WHERE id = ? AND baby_id = ? AND deleted_at IS NULL`, []any{at.UTC(), at.UTC(), babyID, entryID, babyID}}); err != nil {
 			return Entry{}, err
 		}
@@ -923,15 +930,4 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 		return err
 	}
 	return tx.Commit()
-}
-
-// ExportParquet writes a DuckDB EXPORT DATABASE snapshot. Object storage is a hosting concern.
-func (s *Store) ExportParquet(ctx context.Context, dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// EXPORT DATABASE does not take a bound parameter.
-	escaped := strings.ReplaceAll(dir, "'", "''")
-	_, err := s.db.ExecContext(ctx, fmt.Sprintf(`EXPORT DATABASE '%s' (FORMAT PARQUET)`, escaped))
-	return err
 }

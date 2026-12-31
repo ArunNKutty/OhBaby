@@ -292,6 +292,13 @@ func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, entryJSON(saved))
 }
 
+const (
+	maxEventBytes   = 64 << 10
+	maxEventBatches = 200 // an hour from one address
+	maxProps        = 8
+	maxPropLen      = 80
+)
+
 var allowedEvents = map[string]bool{
 	"app_opened": true, "feeding_add_started": true, "feeding_saved": true,
 	"feeding_deleted": true, "timer_started": true, "day_changed": true,
@@ -322,6 +329,12 @@ func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 			Props      map[string]any `json:"props"`
 		} `json:"events"`
 	}
+	// Anyone may call this, so it is the one that could fill the disk.
+	if !s.allowHit("events:"+clientIP(r), maxEventBatches) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxEventBytes)
 	if err := readJSON(r, &body); err != nil || len(body.Events) == 0 || len(body.Events) > 50 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_batch"})
 		return
@@ -340,11 +353,11 @@ func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 		props := sanitizeProps(e.Props)
 		raw, _ := json.Marshal(props)
 		platform := e.Platform
-		if platform == "" {
+		if platform == "" || len(platform) > 16 {
 			platform = "web"
 		}
 		version := e.AppVersion
-		if version == "" {
+		if version == "" || len(version) > 16 {
 			version = "0.1.0"
 		}
 		batch = append(batch, store.Event{
@@ -360,27 +373,26 @@ func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"accepted": len(batch)})
 }
 
+// sanitizeProps keeps a few short, simple values and drops the rest, rather
+// than refusing the batch: a phone would send a refused batch forever.
 func sanitizeProps(in map[string]any) map[string]any {
-	if in == nil {
-		return map[string]any{}
-	}
 	blocked := map[string]bool{
 		"name": true, "notes": true, "email": true, "baby_name": true,
 		"amount_ml": true, "start": true, "end": true,
 	}
 	out := map[string]any{}
 	for k, v := range in {
-		if blocked[strings.ToLower(k)] {
+		if len(out) == maxProps || len(k) > maxPropLen || blocked[strings.ToLower(k)] {
 			continue
 		}
 		switch n := v.(type) {
 		case string:
-			if len(n) > 80 {
-				n = n[:80]
+			if len(n) > maxPropLen {
+				n = n[:maxPropLen]
 			}
 			out[k] = n
-		default:
-			out[k] = v
+		case float64, bool:
+			out[k] = n
 		}
 	}
 	return out

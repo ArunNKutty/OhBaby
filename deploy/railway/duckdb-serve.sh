@@ -23,6 +23,10 @@ export HOME="${HOME:-/workspace}"
 mkdir -p "$HOME"
 db="${DUCKDB_PATH:-/workspace/ohbaby.duckdb}"
 
+# Once it listens, SQL sent with the token may not read files, reach the network or
+# load code, and cannot turn that back on.
+lock="SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; SET allow_community_extensions = false; SET enable_external_access = false; SET lock_configuration = true;"
+
 tail -f /dev/null | /duckdb -unsigned -interactive -cmd \
-  "LOAD '/opt/httpfs.duckdb_extension'; LOAD '/opt/quack.duckdb_extension'; CALL quack_serve('quack:0.0.0.0:9494', token := '${token}', allow_other_hostname => true, disable_ssl := true);" \
+  "LOAD '/opt/httpfs.duckdb_extension'; LOAD '/opt/quack.duckdb_extension'; CALL quack_serve('quack:0.0.0.0:9494', token := '${token}', allow_other_hostname => true, disable_ssl := true); $lock" \
   "$db"

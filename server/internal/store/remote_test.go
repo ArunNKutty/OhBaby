@@ -221,3 +221,41 @@ func TestRemoteInterest(t *testing.T) {
 		t.Fatalf("interested: %v %v", got, err)
 	}
 }
+
+// A copy taken over Quack restores, and the server itself may not touch files.
+func TestRemoteBackupAndLock(t *testing.T) {
+	uri := os.Getenv("OHBABY_TEST_QUACK")
+	if uri == "" {
+		t.Skip("OHBABY_TEST_QUACK is not set")
+	}
+	db, err := OpenRemote(uri, os.Getenv("DUCKDB_QUACK_TOKEN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	user := uuid.NewString()
+	if err := db.CreateUser(ctx, user, user+"@example.com", user); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := db.Backup(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	to, err := Open(dir + "/restored.duckdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer to.Close()
+	if err := to.Restore(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := to.GetUser(ctx, user); err != nil || got.Email != user+"@example.com" {
+		t.Fatalf("restored user: %+v %v", got, err)
+	}
+	for _, q := range []string{`SELECT content FROM read_text('/etc/hostname')`, `SET enable_external_access = true`} {
+		if _, err := db.db.ExecContext(ctx, q); err == nil {
+			t.Fatalf("the server allowed %s", q)
+		}
+	}
+}

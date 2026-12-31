@@ -9,7 +9,7 @@ services:
       - -unsigned
       - -interactive
       - -cmd
-      - INSTALL quack; LOAD quack; CALL quack_serve('quack:0.0.0.0:9494', token := '${DUCKDB_QUACK_TOKEN:-dev-only-not-for-production}', allow_other_hostname => true, disable_ssl := true);
+      - INSTALL quack; LOAD quack; CALL quack_serve('quack:0.0.0.0:9494', token := '${DUCKDB_QUACK_TOKEN:-dev-only-not-for-production}', allow_other_hostname => true, disable_ssl := true); SET autoinstall_known_extensions = false; SET autoload_known_extensions = false; SET allow_community_extensions = false; SET enable_external_access = false; SET lock_configuration = true;
       - /workspace/ohbaby.duckdb
     stdin_open: true
     working_dir: /workspace
@@ -58,6 +58,8 @@ services:
       OHBABY_DB: quack:127.0.0.1:9494
       DUCKDB_QUACK_TOKEN: ${DUCKDB_QUACK_TOKEN:-dev-only-not-for-production}
       OHBABY_JWT_SECRET: ${OHBABY_JWT_SECRET:-dev-only-not-for-production}
+      # This file is for your own machine: it may run with the public default secret.
+      OHBABY_ALLOW_DEV_SECRET: "1"
       OHBABY_APP_ORIGINS: ${OHBABY_APP_ORIGINS:-http://127.0.0.1:47221,http://localhost:47221}
       OHBABY_ALLOWED_ORIGINS: ${OHBABY_ALLOWED_ORIGINS:-http://127.0.0.1:47221,http://localhost:47221}
       FIREBASE_API_KEY: ${FIREBASE_API_KEY:-}

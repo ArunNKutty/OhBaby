@@ -40,7 +40,6 @@ class _TodayScreenState extends State<TodayScreen> {
   /// snackbar closes, so an undo never races a delete on the server.
   final Set<String> _pendingDelete = {};
 
-
   /// Repaints each second while a timer runs, so its card counts.
   /// Also repaints when the date changes, for the day's title and totals.
   Timer? _tick;

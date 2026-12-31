@@ -9,6 +9,14 @@ import '../widgets/account_form.dart';
 
 const _title = 'Forgot Password';
 
+/// Says it worked and returns to sign-in. If Back was tapped while the answer
+/// was on its way the screen is already leaving, and popping again would take
+/// the screen under it.
+void _finish(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
+}
+
 void openForgotPassword(BuildContext context, FeedingStore store, String email) {
   FocusScope.of(context).unfocus();
   Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ForgotPasswordScreen(store: store, email: email)));
@@ -81,9 +89,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       return;
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('If there’s an account for this email, we’ve sent a link.')));
-    Navigator.pop(context);
+    _finish(context, 'If there’s an account for this email, we’ve sent a link.');
   }
 
   @override
@@ -193,10 +199,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
       return;
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(widget.store.signedIn ? 'Password changed.' : 'Password changed. Sign in with your new password.'),
-    ));
-    Navigator.pop(context);
+    _finish(context, widget.store.signedIn ? 'Password changed.' : 'Password changed. Sign in with your new password.');
   }
 
   Widget _box(TextEditingController controller, String label, {String? helper, bool last = false}) => TextField(

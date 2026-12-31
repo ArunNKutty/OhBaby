@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/auth/firebase_sign_in.dart';
@@ -71,6 +72,58 @@ void main() {
     expect(sent, ['asha@example.com']);
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('If there’s an account for this email, we’ve sent a link.'), findsOneWidget);
+  });
+
+  testWidgets('a reset email that cannot be sent says so, and can be tried again', (tester) async {
+    var fail = true;
+    stubSendPasswordReset = (_) async {
+      if (fail) throw Exception('too many requests');
+    };
+    await openApp(tester, await signedOut(tester));
+    await tap(tester, 'I already have an account');
+    await tap(tester, 'Forgot password?');
+    await tester.enterText(box('Email'), 'asha@example.com');
+    await tap(tester, 'Send reset link');
+    expect(find.text('Could not send the email. Try again later.'), findsOneWidget);
+    fail = false;
+    await tap(tester, 'Send reset link');
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('a password that cannot be saved says why and stays on the screen', (tester) async {
+    Object error = ApiException('Choose a stronger password.');
+    stubPasswordResetEmail = (_) async => 'asha@example.com';
+    stubSetNewPassword = (_, __) async => throw error;
+    captureEmailAction(Uri.parse('https://app.test/?mode=resetPassword&oobCode=abc'));
+    await openApp(tester, await signedOut(tester));
+    await tester.enterText(box('New password'), 'long enough');
+    await tester.enterText(box('Confirm new password'), 'long enough');
+    for (final (thrown, shown) in [
+      (error, 'Choose a stronger password.'),
+      (ApiException('This link has expired or was already used.', status: 400), 'Go back and tap “Forgot password?” for a new one.'),
+      (Exception('offline'), 'Could not change your password. Try again in a moment.'),
+    ]) {
+      error = thrown;
+      await tap(tester, 'Forgot Password');
+      expect(find.textContaining(shown), findsOneWidget);
+      expect(find.byType(NewPasswordScreen), findsOneWidget);
+    }
+  });
+
+  testWidgets('Back while the email is being sent leaves sign-in on screen', (tester) async {
+    final sent = Completer<void>();
+    stubSendPasswordReset = (_) => sent.future;
+    await openApp(tester, await signedOut(tester));
+    await tap(tester, 'I already have an account');
+    await tap(tester, 'Forgot password?');
+    await tester.enterText(box('Email'), 'asha@example.com');
+    await tester.tap(find.text('Send reset link'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump(const Duration(milliseconds: 50)); // still leaving
+    sent.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
   });
 
   testWidgets('forgot password is not offered while creating an account', (tester) async {

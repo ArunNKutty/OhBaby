@@ -16,6 +16,7 @@ import 'theme.dart';
 Future<void> main() async {
   captureInvite();
   captureInterest();
+  captureEmailAction();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Google Sans'], await rootBundle.loadString('assets/fonts/GoogleSans-OFL.txt'));

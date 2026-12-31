@@ -124,3 +124,39 @@ Future<String> _verifiedToken(User? user) async {
   }
   return token;
 }
+
+/// Emails a link for setting a new password. An address with no account is not
+/// an error, so the screen never tells who is registered.
+Future<void> sendPasswordReset(FirebaseWebConfig config, String email) async {
+  await _init(config);
+  try {
+    await FirebaseAuth.instance.sendPasswordResetEmail(email: email.trim());
+  } on FirebaseAuthException catch (e) {
+    if (e.code != 'user-not-found') rethrow;
+  }
+}
+
+/// The email a reset link belongs to.
+Future<String> passwordResetEmail(FirebaseWebConfig config, String code) =>
+    _emailLink(config, () => FirebaseAuth.instance.verifyPasswordResetCode(code));
+
+Future<void> setNewPassword(FirebaseWebConfig config, String code, String password) =>
+    _emailLink(config, () => FirebaseAuth.instance.confirmPasswordReset(code: code, newPassword: password));
+
+Future<void> verifyEmailAddress(FirebaseWebConfig config, String code) =>
+    _emailLink(config, () => FirebaseAuth.instance.applyActionCode(code));
+
+Future<T> _emailLink<T>(FirebaseWebConfig config, Future<T> Function() action) async {
+  await _init(config);
+  try {
+    return await action();
+  } on FirebaseAuthException catch (e) {
+    if (e.code == 'expired-action-code' || e.code == 'invalid-action-code') {
+      throw ApiException('This link has expired or was already used.', status: 400);
+    }
+    if (e.code == 'weak-password' || e.code == 'password-does-not-meet-requirements') {
+      throw ApiException('Choose a stronger password.');
+    }
+    rethrow;
+  }
+}

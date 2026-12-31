@@ -27,3 +27,22 @@ Future<String> firebaseIdTokenWhenVerified(FirebaseWebConfig config) async {
 Future<void> resendEmailVerification(FirebaseWebConfig config) async {
   throw ApiException('Email verification is not available on this platform.');
 }
+
+/// Tests set these to play Firebase.
+Future<void> Function(String email)? stubSendPasswordReset;
+Future<String> Function(String code)? stubPasswordResetEmail;
+Future<void> Function(String code, String password)? stubSetNewPassword;
+Future<void> Function(String code)? stubVerifyEmail;
+
+Never _noEmailSignIn() => throw ApiException('Email sign in is not available on this platform.');
+
+Future<void> sendPasswordReset(FirebaseWebConfig config, String email) =>
+    stubSendPasswordReset?.call(email) ?? _noEmailSignIn();
+
+Future<String> passwordResetEmail(FirebaseWebConfig config, String code) =>
+    stubPasswordResetEmail?.call(code) ?? _noEmailSignIn();
+
+Future<void> setNewPassword(FirebaseWebConfig config, String code, String password) =>
+    stubSetNewPassword?.call(code, password) ?? _noEmailSignIn();
+
+Future<void> verifyEmailAddress(FirebaseWebConfig config, String code) => stubVerifyEmail?.call(code) ?? _noEmailSignIn();

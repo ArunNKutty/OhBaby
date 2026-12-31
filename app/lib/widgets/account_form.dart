@@ -9,6 +9,8 @@ import '../theme.dart';
 TextInputFormatter maxBytes(int max) =>
     TextInputFormatter.withFunction((before, after) => utf8.encode(after.text).length > max ? before : after);
 
+const weakAccountMessage = 'Enter a valid email and a password of at least 8 characters.';
+
 /// Email and password, with a name first when creating an account.
 class AccountFields extends StatefulWidget {
   const AccountFields({
@@ -18,6 +20,7 @@ class AccountFields extends StatefulWidget {
     required this.password,
     required this.error,
     required this.onSubmit,
+    this.onForgot,
   });
 
   /// Only when creating an account.
@@ -28,6 +31,9 @@ class AccountFields extends StatefulWidget {
 
   /// Null while busy.
   final VoidCallback? onSubmit;
+
+  /// "Forgot password?", offered when signing in. Null while busy.
+  final VoidCallback? onForgot;
 
   @override
   State<AccountFields> createState() => _AccountFieldsState();
@@ -75,6 +81,17 @@ class _AccountFieldsState extends State<AccountFields> {
               ),
             ),
           ),
+          if (!creating) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                onPressed: widget.onForgot,
+                child: const Text('Forgot password?'),
+              ),
+            ),
+          ],
           FormError(widget.error),
         ],
       ),

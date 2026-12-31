@@ -10,6 +10,7 @@ import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/account_form.dart';
+import 'password_screens.dart';
 
 Future<bool> recoverSession(BuildContext context, FeedingStore store, SessionRecovery recovery, {bool returning = false}) async {
   final restored = await Navigator.of(context).push<bool>(
@@ -170,8 +171,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      AccountFields(email: _email, password: _password, error: _error, onSubmit: submit),
-                      const SizedBox(height: 24),
+                      AccountFields(
+                        email: _email,
+                        password: _password,
+                        error: _error,
+                        onSubmit: submit,
+                        onForgot: _signingIn ? null : () => openForgotPassword(context, store, _email.text),
+                      ),
+                      const SizedBox(height: 12),
                       FilledButton(onPressed: submit, child: Text(_signingIn ? 'Please wait…' : 'Sign in')),
                       const SizedBox(height: 16),
                       GoogleOption(label: 'Continue with Google', onPressed: _signingIn ? null : () => _withGoogle(status)),

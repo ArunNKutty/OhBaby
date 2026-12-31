@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../auth/firebase_sign_in.dart';
 import '../auth/sign_in_flow.dart';
 import '../data/feeding_store.dart';
+import '../platform/browser.dart';
 import '../sync/api_client.dart';
 import '../theme.dart';
 import '../widgets/account_form.dart';
@@ -89,7 +90,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       return;
     }
     if (!mounted) return;
-    _finish(context, 'If there’s an account for this email, we’ve sent a link.');
+    // The link opens in a new tab, which would not know about an invite.
+    final back = pendingInvite == null ? '' : ' Then come back to this tab to sign in and join.';
+    _finish(context, 'If there’s an account for this email, we’ve sent a link.$back');
   }
 
   @override

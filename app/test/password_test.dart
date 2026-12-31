@@ -74,6 +74,23 @@ void main() {
     expect(find.text('If there’s an account for this email, we’ve sent a link.'), findsOneWidget);
   });
 
+  testWidgets('an invited person is told to come back to the tab that holds the invite', (tester) async {
+    stubSendPasswordReset = (_) async {};
+    final store = await signedOut(tester);
+    saveInvite('AbC-0123456789_xyzABCD');
+    addTearDown(() => saveInvite(null));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(onPressed: () => openForgotPassword(context, store, 'asha@example.com'), child: const Text('open')),
+        ),
+      ),
+    ));
+    await tap(tester, 'open');
+    await tap(tester, 'Send reset link');
+    expect(find.textContaining('come back to this tab'), findsOneWidget);
+  });
+
   testWidgets('a reset email that cannot be sent says so, and can be tried again', (tester) async {
     var fail = true;
     stubSendPasswordReset = (_) async {

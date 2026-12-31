@@ -40,7 +40,6 @@ class _TodayScreenState extends State<TodayScreen> {
   /// snackbar closes, so an undo never races a delete on the server.
   final Set<String> _pendingDelete = {};
 
-  ({String what, DateTime at})? _quickLogged;
 
   /// Repaints each second while a timer runs, so its card counts.
   /// Also repaints when the date changes, for the day's title and totals.
@@ -91,10 +90,6 @@ class _TodayScreenState extends State<TodayScreen> {
 
   /// Saves a quick-add entry straight away, with Undo.
   Future<void> _quickSave(Entry entry, String what) async {
-    // A double tap is one log: the second lands before the first is noticed.
-    final last = _quickLogged;
-    if (last != null && last.what == what && entry.start.difference(last.at).abs() < const Duration(seconds: 1)) return;
-    _quickLogged = (what: what, at: entry.start);
     await store.upsert(entry);
     store.track('quick_add', {'type': entry.type.name});
     if (!mounted) return;

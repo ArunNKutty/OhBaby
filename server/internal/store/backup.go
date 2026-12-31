@@ -73,6 +73,14 @@ func (s *Store) tables(ctx context.Context) ([]string, error) {
 // shortcut: tables are read one after another, so a save made meanwhile may be
 // in one file and not another. Stop the API first if that ever matters.
 func (s *Store) Backup(ctx context.Context, dest string) error {
+	// After a lost database, an empty copy must not become the newest one.
+	var users int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil {
+		return err
+	}
+	if users == 0 {
+		return fmt.Errorf("no accounts yet: nothing to back up")
+	}
 	tables, err := s.tables(ctx)
 	if err != nil {
 		return err
@@ -96,7 +104,7 @@ func (s *Store) Backup(ctx context.Context, dest string) error {
 
 // Restore loads a Backup into a database that has no accounts yet. After a
 // failure it can be run again.
-func (s *Store) Restore(ctx context.Context, src string) error {
+func (s *Store) Restore(ctx context.Context, src string) (err error) {
 	var users int
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil {
 		return err
@@ -108,15 +116,18 @@ func (s *Store) Restore(ctx context.Context, src string) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		// Accounts are what make Restore refuse to run, so a failed one leaves none.
+		if err != nil {
+			_ = s.exec(ctx, "DELETE FROM users")
+		}
+	}()
 	for _, table := range tables {
 		// An earlier try may have left rows behind.
-		err := s.exec(ctx, "DELETE FROM "+table)
-		if err == nil {
-			err = s.restoreTable(ctx, table, src+"/"+table+".parquet")
+		if err := s.exec(ctx, "DELETE FROM "+table); err != nil {
+			return fmt.Errorf("restore %s: %w", table, err)
 		}
-		if err != nil {
-			// Accounts are what make Restore refuse to run.
-			_ = s.exec(ctx, "DELETE FROM users")
+		if err := s.restoreTable(ctx, table, src+"/"+table+".parquet"); err != nil {
 			return fmt.Errorf("restore %s: %w", table, err)
 		}
 	}

@@ -104,7 +104,7 @@ OHBABY_BACKUP_S3_REGION=
 
 Keep the bucket private: a backup holds everyone's data. Set a lifecycle rule on it to delete old copies, so deleted accounts do not stay in backups for ever. Also switch on Railway's volume **Backups**.
 
-To restore, point the API at an empty database and run it once with `restore` and the folder, with the same `OHBABY_BACKUP_S3_*` variables: `ohbaby restore s3://BUCKET/ohbaby/2026-01-01T000000Z`. Try this before you need it.
+To restore, stop the `web` service so nobody signs up meanwhile, point the API at an empty database and run it once with `restore` and the folder, with the same `OHBABY_BACKUP_S3_*` variables: `ohbaby restore s3://BUCKET/ohbaby/2026-01-01T000000Z`. Try this before you need it.
 
 ### Upgrading DuckDB
 

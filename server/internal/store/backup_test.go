@@ -19,6 +19,9 @@ func TestBackupRestores(t *testing.T) {
 		return s
 	}
 	from := open()
+	if err := from.Backup(ctx, t.TempDir()); err == nil {
+		t.Fatal("backed up a database with no accounts")
+	}
 	user, baby := "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-9000-000000000001"
 	if err := from.CreateUser(ctx, user, "a@example.invalid", "g1"); err != nil {
 		t.Fatal(err)

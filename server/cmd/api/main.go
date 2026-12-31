@@ -15,7 +15,10 @@ import (
 
 func main() {
 	cfg := config.FromEnv()
-	restoring := len(os.Args) == 3 && os.Args[1] == "restore"
+	restoring := len(os.Args) > 1 && os.Args[1] == "restore"
+	if restoring && len(os.Args) != 3 {
+		log.Fatal("usage: ohbaby restore <backup folder>")
+	}
 	if cfg.JWTSecret == config.DevSecret && !cfg.AllowDevSecret && !restoring {
 		log.Fatal("OHBABY_JWT_SECRET is not set. Set a long random secret, or OHBABY_ALLOW_DEV_SECRET=1 on your own machine only.")
 	}

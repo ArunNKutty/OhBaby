@@ -34,7 +34,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || !ours(url)) return;
   // Every page is the same app, and its address may carry a one-time code.
-  const key = request.mode === 'navigate' ? '/' : request.url;
+  // A file opened by itself, such as /favicon.png, is not that page.
+  const page = request.mode === 'navigate' && !url.pathname.includes('.');
+  const key = page ? '/' : request.url;
   event.respondWith(fresh(request.url, key, (copy) => event.waitUntil(copy)));
 });
 

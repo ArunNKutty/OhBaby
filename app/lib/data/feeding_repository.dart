@@ -29,6 +29,9 @@ abstract class FeedingRepository {
   Future<void> upsertEntry(Entry entry);
   Future<void> deleteEntry(String id);
 
+  /// What a pull brought, stored in one go.
+  Future<void> applyEntries(List<Entry> upserts, Set<String> deletedIds);
+
   /// With [op], also queues it for the server: both are stored, or neither.
   Future<void> upsertAppointment(Appointment appointment, {String? op});
   Future<void> deleteAppointment(String id, {String? op});

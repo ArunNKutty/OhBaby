@@ -17,6 +17,7 @@ fi
 
 export OHBABY_ADDR="${OHBABY_ADDR:-:47221}"
 export OHBABY_WEB_ROOT="$root/app/build/web"
+export OHBABY_ALLOW_DEV_SECRET="${OHBABY_ALLOW_DEV_SECRET:-1}"
 export OHBABY_DB="${OHBABY_DB:-$root/data/ohbaby.duckdb}"
 export OHBABY_APP_ORIGINS="${OHBABY_APP_ORIGINS:-http://127.0.0.1:47221,http://localhost:47221}"
 export OHBABY_ALLOWED_ORIGINS="${OHBABY_ALLOWED_ORIGINS:-$OHBABY_APP_ORIGINS}"

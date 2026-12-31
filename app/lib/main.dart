@@ -39,6 +39,10 @@ Future<void> main() async {
   runApp(BabyFeedTrackerApp(store: store, backgroundTasks: true));
 }
 
+// Built once: a new ThemeData each change reads as a new theme, and animates.
+final _lightTheme = buildTheme(Brightness.light);
+final _darkTheme = buildTheme(Brightness.dark);
+
 class BabyFeedTrackerApp extends StatefulWidget {
   const BabyFeedTrackerApp({
     super.key,
@@ -112,8 +116,8 @@ class _BabyFeedTrackerAppState extends State<BabyFeedTrackerApp> with WidgetsBin
         title: 'Oh baby baby!',
         scaffoldMessengerKey: _messenger,
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
+        theme: _lightTheme,
+        darkTheme: _darkTheme,
         themeMode: widget.store.themeMode,
         builder: (context, child) => ColoredBox(
           color: context.colors.bg,

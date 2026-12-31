@@ -39,10 +39,10 @@ type Server struct {
 
 func New(cfg config.Config, st *store.Store) *Server {
 	s := &Server{
-		cfg:    cfg,
-		store:  st,
-		mux:  http.NewServeMux(),
-		hits: map[string][]time.Time{},
+		cfg:   cfg,
+		store: st,
+		mux:   http.NewServeMux(),
+		hits:  map[string][]time.Time{},
 	}
 	s.routes()
 	return s
@@ -57,6 +57,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/auth/firebase/status", s.firebaseStatus)
 	s.mux.HandleFunc("POST /v1/auth/firebase/exchange", s.firebaseExchange)
 	s.mux.HandleFunc("POST /v1/auth/refresh", s.refresh)
+	s.mux.HandleFunc("POST /v1/auth/logout", s.logout)
 	s.mux.HandleFunc("GET /v1/me", s.me)
 	s.mux.HandleFunc("PATCH /v1/me", s.patchMe)
 	s.mux.HandleFunc("DELETE /v1/me", s.deleteMe)
@@ -142,10 +143,11 @@ func (s *Server) originAllowed(origin, host string) bool {
 
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	public := map[string]bool{
-		"/healthz":                 true,
+		"/healthz":                   true,
 		"/v1/auth/firebase/status":   true,
 		"/v1/auth/firebase/exchange": true,
-		"/v1/auth/refresh":         true,
+		"/v1/auth/refresh":           true,
+		"/v1/auth/logout":            true,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if public[r.URL.Path] || r.URL.Path == "/v1/events" || !strings.HasPrefix(r.URL.Path, "/v1/") {
@@ -301,7 +303,7 @@ func setCache(w http.ResponseWriter, name string) {
 		w.Header().Set("Cache-Control", "no-cache")
 		return
 	}
-	if strings.Contains(name, "/canvaskit/") || regexp.MustCompile(`[0-9a-f]{8,}`).MatchString(base) {
+	if regexp.MustCompile(`[0-9a-f]{8,}`).MatchString(base) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		return
 	}

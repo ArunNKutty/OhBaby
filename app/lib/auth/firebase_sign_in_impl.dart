@@ -49,7 +49,9 @@ Future<String> _token(UserCredential cred) async {
 }
 
 Future<void> signOutFirebase() async {
-  if (Firebase.apps.isEmpty) return;
+  // Firebase starts only to sign in. After a reload, remove the login it keeps
+  // in the browser, which also works offline.
+  if (Firebase.apps.isEmpty) return deleteBrowserDatabase('firebaseLocalStorageDb');
   await FirebaseAuth.instance.signOut();
 }
 

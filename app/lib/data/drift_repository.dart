@@ -90,6 +90,14 @@ class DriftFeedingRepository implements FeedingRepository {
   Future<void> deleteEntry(String id) => (db.delete(db.entries)..where((t) => t.id.equals(id))).go();
 
   @override
+  Future<void> applyEntries(List<Entry> upserts, Set<String> deletedIds) => db.batch((batch) {
+        for (final id in deletedIds) {
+          batch.deleteWhere(db.entries, (t) => t.id.equals(id));
+        }
+        batch.insertAllOnConflictUpdate(db.entries, [for (final entry in upserts) _companion(entry)]);
+      });
+
+  @override
   Future<void> upsertAppointment(Appointment appointment, {String? op}) => db.transaction(() async {
         final row = AppointmentsCompanion.insert(id: appointment.id, json: jsonEncode(appointment.toJson()));
         await db.into(db.appointments).insertOnConflictUpdate(row);

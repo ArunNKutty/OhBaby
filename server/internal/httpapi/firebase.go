@@ -58,7 +58,7 @@ func (s *Server) firebaseExchange(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if !s.allowHit("firebase-exchange:" + r.RemoteAddr) {
+	if !s.allowHit("firebase-exchange:"+clientIP(r), 30) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited"})
 		return
 	}

@@ -84,6 +84,18 @@
       if (sessionStorage.getItem('googleReturn')) document.getElementById('boot').replaceChildren();
     } catch (_) {}
   </script>
+  <script>
+    // Opens without a connection: see sw.js.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+      // Only the first visit: after it, the worker sees every file load.
+      if (!navigator.serviceWorker.controller) addEventListener('flutter-first-frame', () => setTimeout(async () => {
+        const worker = (await navigator.serviceWorker.ready).active;
+        const loaded = performance.getEntriesByType('resource').map((r) => r.name);
+        worker.postMessage(['/', 'sqlite3.wasm', 'drift_worker.js', ...loaded]);
+      }, 3000), { once: true });
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

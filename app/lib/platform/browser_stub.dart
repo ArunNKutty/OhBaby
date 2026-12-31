@@ -35,3 +35,5 @@ String stubDisplayMode = 'browser';
 String displayMode() => stubDisplayMode;
 
 void hideBootSplash() {}
+
+Future<void> deleteBrowserDatabase(String name) async {}

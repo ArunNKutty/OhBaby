@@ -99,7 +99,7 @@ class SyncService {
         _push(api).then((_) => _pull(api)),
         _pushAppointments(api).then((_) => _pullAppointments(api)),
         _syncPhoto(api),
-        _flushEvents(api),
+        flushEvents(), // Usage events never fail a sync.
       ]);
       store.setSyncResult(at: DateTime.now());
       done = true;

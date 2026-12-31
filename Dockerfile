@@ -52,7 +52,7 @@ ENV OHBABY_DB=/data/ohbaby.duckdb
 EXPOSE 47220
 # INSTALL checks extensions.duckdb.org before using the copy shipped in the image.
 # That host is not reachable from every network, and a hang blocks startup.
-RUN printf '%s\n' '#!/bin/sh' 'echo "127.0.0.1 extensions.duckdb.org" >> /etc/hosts' 'exec /usr/local/bin/ohbaby' > /usr/local/bin/ohbaby-entry \
+RUN printf '%s\n' '#!/bin/sh' 'echo "127.0.0.1 extensions.duckdb.org" >> /etc/hosts' 'exec /usr/local/bin/ohbaby "$@"' > /usr/local/bin/ohbaby-entry \
     && chmod +x /usr/local/bin/ohbaby-entry
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=8 \
     CMD curl -fsS http://127.0.0.1:47220/healthz || exit 1

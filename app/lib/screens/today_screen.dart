@@ -40,11 +40,10 @@ class _TodayScreenState extends State<TodayScreen> {
   /// snackbar closes, so an undo never races a delete on the server.
   final Set<String> _pendingDelete = {};
 
-  /// Repaints each second while a timer runs, so its card counts.
-  /// Also repaints when the date changes, for the day's title and totals.
+  /// Repaints as the minute changes, for "last feed" and the day's title.
   Timer? _tick;
 
-  /// The date on screen was last drawn for.
+  /// When the screen was last drawn.
   late DateTime _painted;
 
   FeedingStore get store => widget.store;
@@ -53,7 +52,8 @@ class _TodayScreenState extends State<TodayScreen> {
   void initState() {
     super.initState();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && (store.liveTimer?.isRunning == true || store.sleepSince != null || !isSameDay(store.now(), _painted))) setState(() {});
+      final now = store.now();
+      if (mounted && (now.minute != _painted.minute || !isSameDay(now, _painted))) setState(() {});
     });
   }
 
@@ -160,12 +160,12 @@ class _TodayScreenState extends State<TodayScreen> {
                             if (timer != null)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                                child: TimerCard(store: store, timer: timer),
+                                child: _EverySecond(builder: (_) => TimerCard(store: store, timer: timer)),
                               ),
                             if (sleepSince != null)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                                child: TimerCard.sleep(store: store, since: sleepSince),
+                                child: _EverySecond(builder: (_) => TimerCard.sleep(store: store, since: sleepSince)),
                               ),
                             const Padding(padding: EdgeInsets.fromLTRB(20, 22, 20, 10), child: SectionLabel('Quick add')),
                             QuickAdd(store: store, onLog: _quickSave),
@@ -273,6 +273,35 @@ class _TodayScreenState extends State<TodayScreen> {
       },
     );
   }
+}
+
+/// Rebuilds its child each second, and nothing around it.
+class _EverySecond extends StatefulWidget {
+  const _EverySecond({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  State<_EverySecond> createState() => _EverySecondState();
+}
+
+class _EverySecondState extends State<_EverySecond> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 /// A bottom edge that dips in the middle.

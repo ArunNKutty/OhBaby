@@ -630,21 +630,23 @@ class FeedingStore extends ChangeNotifier {
   }
 
   Future<void> applyRemote(List<Entry> remote, {required Set<String> deletedIds}) async {
-    for (final id in deletedIds) {
-      _entries.removeWhere((e) => e.id == id);
-      await _repo.deleteEntry(id);
-    }
+    _entries.removeWhere((e) => deletedIds.contains(e.id));
+    final at = {for (var i = 0; i < _entries.length; i++) _entries[i].id: i};
+    final kept = <Entry>[];
     for (final entry in remote) {
       // The server's version wins, unless a change here still waits to be sent.
       if (_outbox.containsKey(entry.id)) continue;
-      final i = _entries.indexWhere((e) => e.id == entry.id);
-      if (i >= 0) {
+      kept.add(entry);
+      final i = at[entry.id];
+      if (i != null) {
         _entries[i] = entry;
       } else {
+        at[entry.id] = _entries.length;
         _entries.add(entry);
       }
-      await _repo.upsertEntry(entry);
     }
+    // One write, queued before a log out can wipe: nothing lands after it.
+    if (kept.isNotEmpty || deletedIds.isNotEmpty) await _repo.applyEntries(kept, deletedIds);
     notifyListeners();
   }
 

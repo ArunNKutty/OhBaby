@@ -55,3 +55,10 @@ void hideBootSplash() {
   final el = web.document.getElementById('boot');
   el?.classList.add('hidden');
 }
+
+/// Removes a database the browser keeps for this site, without waiting.
+Future<void> deleteBrowserDatabase(String name) async {
+  try {
+    web.window.indexedDB.deleteDatabase(name);
+  } catch (_) {}
+}

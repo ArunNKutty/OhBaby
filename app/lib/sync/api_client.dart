@@ -132,6 +132,11 @@ class ApiClient {
     return _session(_json(res));
   }
 
+  /// Ends the session, so a copy of the token is of no use.
+  Future<void> logout(String refreshToken) async {
+    await _send(_jsonRequest('POST', uri('/v1/auth/logout'), {'refresh_token': refreshToken}), ok: const {204});
+  }
+
   Future<void> deleteAccount(String accessToken) async {
     final req = http.Request('DELETE', uri('/v1/me'));
     req.headers['Authorization'] = 'Bearer $accessToken';

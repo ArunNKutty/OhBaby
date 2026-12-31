@@ -95,6 +95,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sync your unsaved changes before logging out.')));
       return;
     }
+    // Best effort: without a connection the phone is still cleared.
+    final refresh = store.refreshToken;
+    if (refresh != null) {
+      try {
+        await whileBusy(context, () async => store.api?.logout(refresh));
+      } catch (_) {}
+    }
     try {
       await signOutFirebase();
     } catch (_) {}

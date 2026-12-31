@@ -834,11 +834,16 @@ void main() {
     expect(store.signedIn, isFalse);
   });
 
-  testWidgets('Profile: log out goes back to login', (tester) async {
+  testWidgets('Profile: log out ends the session and goes back to login', (tester) async {
     final store = await newStore();
+    final asked = <String>[];
     store.api = ApiClient(
       base: 'http://api.test',
-      httpClient: MockClient((_) async => http.Response(jsonEncode({'configured': false, 'missing': [], 'setup': []}), 200)),
+      httpClient: MockClient((req) async {
+        asked.add('${req.url.path} ${req.body}');
+        if (req.url.path == '/v1/auth/logout') return http.Response('', 204);
+        return http.Response(jsonEncode({'configured': false, 'missing': [], 'setup': []}), 200);
+      }),
     );
     await pumpApp(tester, store);
     await tester.tap(find.text('Profile'));
@@ -852,6 +857,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(OnboardingFlow), findsOneWidget);
     expect(store.signedIn, isFalse);
+    expect(asked, contains('/v1/auth/logout {"refresh_token":"refresh"}'));
   });
 
   test('a name or birth date change reaches the server', () async {

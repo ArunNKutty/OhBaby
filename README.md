@@ -90,6 +90,22 @@ Leave `PORT` unset. Railway sets it, and nginx listens on it. Only `web` should 
 
 `.railway/railway.ts` describes the same three services, the volume, and those non-secret variables. After `railway login` and `railway link`, install the SDK with `npm install railway` and run `railway config apply`. Set the token, JWT secret, and Firebase values in the dashboard. They are not in the file.
 
+### Backups
+
+Set these on `api` to copy the database to S3-compatible storage at start and then once a day, one folder of Parquet files per run. Without them nothing is copied, and the log says so.
+
+```
+OHBABY_BACKUP_URL=s3://BUCKET/ohbaby
+OHBABY_BACKUP_S3_KEY_ID=
+OHBABY_BACKUP_S3_SECRET=
+OHBABY_BACKUP_S3_ENDPOINT=   # not AWS only, e.g. ACCOUNT.r2.cloudflarestorage.com
+OHBABY_BACKUP_S3_REGION=
+```
+
+Keep the bucket private: a backup holds everyone's data. Set a lifecycle rule on it to delete old copies, so deleted accounts do not stay in backups for ever. Also switch on Railway's volume **Backups**.
+
+To restore, point the API at an empty database and run it once with `restore` and the folder, with the same `OHBABY_BACKUP_S3_*` variables: `ohbaby restore s3://BUCKET/ohbaby/2026-01-01T000000Z`. Try this before you need it.
+
 ### Upgrading DuckDB
 
 The `duckdb` and `api` services must run the same DuckDB version. A 1.5.6 API cannot talk to a 2.0.1 server, or the other way round, so deploy both from the same commit. Until both are up, the API returns errors. The apps keep their own log and sync when it is back.
@@ -108,13 +124,13 @@ Fast path (one terminal — recommended):
 ./scripts/dev-web-release.sh
 ```
 
-This builds a **release** web app, then serves the UI and API together on **http://127.0.0.1:47219** with gzip and long-lived cache headers on CanvasKit/WASM. The HTML shell paints immediately; the Flutter UI appears as soon as the engine loads, while the local database opens in the background.
+This builds a **release** web app, then serves the UI and API together on **http://127.0.0.1:47219** with gzip. The HTML shell paints immediately; the Flutter UI appears as soon as the engine loads, while the local database opens in the background.
 
 API-only on port 47220 (optional, for backend work):
 
 ```bash
 cd server
-CGO_ENABLED=1 go run ./cmd/api
+OHBABY_ALLOW_DEV_SECRET=1 CGO_ENABLED=1 go run ./cmd/api
 ```
 
 Open `http://127.0.0.1:47219`. CanvasKit and the Nunito font are served with the app, not from a Google CDN. Use debug `flutter run` without `--release` only when you need hot reload.
@@ -148,7 +164,7 @@ The browser asks Firebase to sign in with Google, then sends the Firebase ID tok
 
 Also set `OHBABY_APP_ORIGINS` and `OHBABY_ALLOWED_ORIGINS` to the origin you open in the browser. For Railway that is `https://` plus the web service hostname. See `.env.example`.
 
-Set `OHBABY_JWT_SECRET` to a long random string before anyone else can reach the server. The development default is only for a machine you control.
+Set `OHBABY_JWT_SECRET` to a long random string. The API does not start without it. On a machine you control only, `OHBABY_ALLOW_DEV_SECRET=1` lets it use the public development default.
 
 There is no email-code login. A later iOS build that offers Google sign-in also needs Sign in with Apple (App Store rule 4.8).
 
@@ -165,4 +181,4 @@ sh scripts/test-remote-db.sh   # store tests against a real DuckDB server, needs
 
 ## Still open
 
-The Railway web hostname, the Apple bundle id and Play application id, whether analytics should default on for EU and UK users (this build stays off until you turn it on in Account), which countries launch in, and whether to ask for a birth date. Nightly Parquet export to object storage is `Store.ExportParquet` and is not scheduled here.
+The Railway web hostname, the Apple bundle id and Play application id, whether analytics should default on for EU and UK users (this build stays off until you turn it on in Account), which countries launch in, and whether to ask for a birth date.

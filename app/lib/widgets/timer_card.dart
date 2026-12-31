@@ -11,7 +11,7 @@ import '../theme.dart';
 import 'common.dart';
 
 /// The breastfeeding, pumping or sleep timer on Today. The screen repaints it
-/// each second while it runs.
+/// each second.
 class TimerCard extends StatelessWidget {
   const TimerCard({super.key, required this.store, required this.timer});
 

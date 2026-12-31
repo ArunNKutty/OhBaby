@@ -273,6 +273,21 @@ void main() {
     expect(tester.getBottomLeft(find.widgetWithText(FilledButton, 'Save')).dy, inInclusiveRange(500, 544));
   });
 
+  testWidgets('pumping: a double tap on Save logs one session', (tester) async {
+    final store = await newStore();
+    await openSheet(tester, PumpSheet(store: store));
+    await tester.tap(find.text('Per side'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('More').first);
+    await tester.pump();
+    // Both presses land before the first save returns, as on a slow phone.
+    final press = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed!;
+    press();
+    press();
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(1));
+  });
+
   testWidgets('pumping: per side adds up', (tester) async {
     final store = await newStore();
     await openSheet(tester, PumpSheet(store: store));

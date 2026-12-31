@@ -16,6 +16,7 @@ class SyncService {
 
   final FeedingStore store;
   bool _running = false;
+  bool _again = false;
 
   /// The people invited to the baby. A member sees who joined; the owner also
   /// sees the pending invites.
@@ -80,19 +81,28 @@ class SyncService {
 
   Future<void> syncNow() async {
     final api = store.api;
-    if (api == null || !store.signedIn || store.needsSignIn || _running) return;
+    if (api == null || !store.signedIn || store.needsSignIn) return;
+    if (_running) {
+      _again = true;
+      return;
+    }
     _running = true;
+    _again = false;
+    var done = false;
     store.setSyncing(true);
     try {
       await _ensureBaby(api);
-      await _sendInterest(api);
-      await _push(api);
-      await _pull(api);
-      await _pushAppointments(api);
-      await _pullAppointments(api);
-      await _syncPhoto(api);
-      await _flushEvents(api);
+      // None of these needs another's answer, so they go at once. Each sends
+      // before it asks, and a failure still waits for the rest to end.
+      await Future.wait([
+        _sendInterest(api),
+        _push(api).then((_) => _pull(api)),
+        _pushAppointments(api).then((_) => _pullAppointments(api)),
+        _syncPhoto(api),
+        _flushEvents(api),
+      ]);
       store.setSyncResult(at: DateTime.now());
+      done = true;
     } on ApiException catch (e) {
       store.track('sync_failed', {'reason': _reason(e)});
       if (store.needsSignIn) return;
@@ -108,6 +118,9 @@ class SyncService {
       _running = false;
       store.setSyncing(false);
     }
+    // Something changed while this ran and may have missed it. After a failure
+    // the timer tries again instead.
+    if (done && _again) await syncNow();
   }
 
   Future<void> _sendInterest(ApiClient api) async {
@@ -283,9 +296,11 @@ class SyncService {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _push(ApiClient api) async {
-    final pending = Map<String, String>.of(store.outbox);
-    for (final MapEntry(key: id, value: op) in pending.entries) {
-      if (op != 'delete' && !isEntryUpsert(op)) continue;
+    // [store.outbox] is a copy, so each op is read again at its turn: a delete
+    // or an edit made while an earlier one was sent replaces what was waiting.
+    for (final id in store.outbox.keys) {
+      final op = store.outbox[id];
+      if (op == null || (op != 'delete' && !isEntryUpsert(op))) continue;
       final path = '/v1/babies/${store.babyId}/entries/$id';
       try {
         if (op == 'delete') {
@@ -359,7 +374,9 @@ class SyncService {
   bool _refused(ApiException e) => e.status == 403 || e.status == 409;
 
   Future<void> _pushAppointments(ApiClient api) async {
-    for (final MapEntry(key: id, value: op) in store.outbox.entries) {
+    for (final id in store.outbox.keys) {
+      final op = store.outbox[id];
+      if (op == null) continue;
       final path = '/v1/babies/${store.babyId}/appointments/$id';
       try {
       if (op.startsWith(deleteAppointmentOp)) {

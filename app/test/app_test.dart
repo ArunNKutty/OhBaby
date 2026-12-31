@@ -145,6 +145,61 @@ void main() {
     expect(store.entries, isEmpty);
   });
 
+  testWidgets('Today: Save closes without waiting for the backup, and a double tap logs once', (tester) async {
+    final store = await newStore();
+    var backups = 0;
+    store.performSync = () {
+      backups++;
+      return Completer<void>().future; // A server that never answers.
+    };
+    await pumpApp(tester, store);
+    await tester.tap(find.byTooltip('Add an entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diaper').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wet').last);
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save'), findsNothing);
+    expect(store.entries, hasLength(1));
+    expect(backups, 1);
+  });
+
+  testWidgets('Today: a double tap on a quick button logs once', (tester) async {
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
+    await pumpApp(tester, store);
+    await showQuickAdd(tester, 'Wet');
+    final wet = find.bySemanticsLabel('Diaper, Wet');
+    await tester.tap(wet);
+    await tester.tap(wet);
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(1));
+
+    // The row has re-sorted, so the same spot now holds another button.
+    clock.advance(const Duration(seconds: 2));
+    await tester.ensureVisible(wet);
+    await tester.pumpAndSettle();
+    final spot = tester.getCenter(wet);
+    await tester.tap(wet);
+    await tester.pumpAndSettle();
+    clock.advance(const Duration(milliseconds: 200));
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(2));
+    expect(store.liveTimer, isNull);
+
+    clock.advance(const Duration(seconds: 2));
+    // It moved to the front of the row after the first tap.
+    await tester.ensureVisible(wet);
+    await tester.pumpAndSettle();
+    await tester.tap(wet);
+    await tester.pumpAndSettle();
+    expect(store.entries, hasLength(3));
+  });
+
   testWidgets('Today: quick add repeats the last bottle', (tester) async {
     final store = await newStore();
     await store.upsert(entry(EntryType.bottle, testNow.subtract(const Duration(hours: 2)), ml: 150));
@@ -219,6 +274,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.liveTimer, isNull);
 
+    clock.advance(const Duration(seconds: 2)); // a second tap, not a double tap
     await showQuickAdd(tester, 'Pump');
     await tester.tap(find.text('Pump'));
     await tester.pumpAndSettle();
@@ -342,7 +398,8 @@ void main() {
   });
 
   testWidgets('Today: quick add gives a routine its own button, and opens Measurement and Medicine', (tester) async {
-    final store = await newStore();
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
     await pumpApp(tester, store);
     await showQuickAdd(tester, 'Routine');
     await tester.tap(find.text('Routine'));
@@ -353,6 +410,7 @@ void main() {
     final button = find.bySemanticsLabel('Bath, Routine');
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
+    clock.advance(const Duration(seconds: 2));
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(store.entries.map((e) => e.title), ['Bath', 'Bath']);
@@ -360,6 +418,7 @@ void main() {
     await waitOutSnackBar(tester);
 
     for (final (name, shown) in [('Measurement', 'Head size'), ('Medicine', 'Vaccine')]) {
+      clock.advance(const Duration(seconds: 2));
       await showQuickAdd(tester, name);
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
@@ -398,7 +457,8 @@ void main() {
   });
 
   testWidgets('Today: a named medicine or measurement opens filled in, without a dose or value', (tester) async {
-    final store = await newStore();
+    final clock = TestClock();
+    final store = await newStore(clock: clock);
     await store.upsert(entry(EntryType.other, testNow.subtract(const Duration(hours: 1)), title: 'Medicine', value: 'Paracetamol', unit: '2.5 ml'));
     await store.upsert(entry(EntryType.other, testNow.subtract(const Duration(hours: 2)), title: 'Weight', value: '10.6', unit: 'lb'));
     await pumpApp(tester, store);
@@ -406,6 +466,7 @@ void main() {
       final found = find.bySemanticsLabel(button);
       await tester.ensureVisible(found);
       await tester.pumpAndSettle();
+      clock.advance(const Duration(seconds: 2));
       await tester.tap(found);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(find.widgetWithText(TextField, field)).controller!.text, isEmpty);
@@ -416,7 +477,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
     }
-    expect([for (final e in store.entries.where((e) => e.start == testNow)) (e.title, e.value, e.unit)],
+    expect([for (final e in store.entries.where((e) => e.start.isAfter(testNow.subtract(const Duration(minutes: 1))))) (e.title, e.value, e.unit)],
         unorderedEquals([('Medicine', 'Paracetamol', ''), ('Weight', '11', 'lb')]));
   });
 
@@ -469,12 +530,13 @@ void main() {
     await tap(find.text('Start sleep timer'));
     expect(store.sleepSince, testNow);
     expect(find.text('Fell asleep: Today 21:20'), findsOneWidget);
+    clock.advance(const Duration(seconds: 2));
     await tap(find.text('Pump'));
     expect(store.liveTimer!.type, EntryType.pump);
     expect(store.sleepSince, testNow);
     await store.setLiveTimer(null);
 
-    clock.advance(const Duration(minutes: 100));
+    clock.advance(const Duration(minutes: 100) - const Duration(seconds: 2));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('1:40:00'), findsOneWidget);
     await tap(find.text('Finish'));
@@ -746,6 +808,30 @@ void main() {
     answer.complete(http.Response('{}', 200));
     await tester.pumpAndSettle();
     expect(find.text('Date of birth'), findsOneWidget);
+  });
+
+  testWidgets('Profile: log out waits for a backup that is running', (tester) async {
+    final store = await newStore();
+    store.performSync = () async {};
+    await pumpApp(tester, store);
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Log out'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Log out'));
+    await tester.pumpAndSettle();
+    store.setSyncing(true);
+    // The page animates while a backup runs, so it never settles until the end.
+    await tester.tap(find.text('Log out'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Log out').last);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1)); // the spinner fades in
+    expect(store.signedIn, isTrue);
+    expect(find.bySemanticsLabel('Please wait'), findsOneWidget);
+
+    store.setSyncing(false);
+    await tester.pumpAndSettle();
+    expect(store.signedIn, isFalse);
   });
 
   testWidgets('Profile: log out goes back to login', (tester) async {

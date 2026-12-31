@@ -5,6 +5,7 @@ import '../data/feeding_store.dart';
 import '../models/family.dart';
 import '../platform/browser.dart';
 import '../sync/api_client.dart';
+import '../widgets/common.dart';
 import '../sync/sync_service.dart';
 import '../widgets/relationship_picker.dart';
 import 'login_screen.dart';
@@ -28,7 +29,7 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
     final sync = SyncService(store);
     bool shown;
     try {
-      shown = await sync.acceptInvite(code, relationship: relationship);
+      shown = await whileBusy(context, () => sync.acceptInvite(code, relationship: relationship));
     } on ApiException catch (e) {
       if (e.status != 401 || !context.mounted) rethrow;
       // A standalone sign-in redirects away from this page.
@@ -38,7 +39,8 @@ Future<void> joinFamily(BuildContext context, FeedingStore store, String input) 
       } finally {
         takeInvite();
       }
-      shown = await sync.acceptInvite(code, relationship: relationship);
+      if (!context.mounted) return;
+      shown = await whileBusy(context, () => sync.acceptInvite(code, relationship: relationship));
     }
     if (!context.mounted) return;
     final message = shown

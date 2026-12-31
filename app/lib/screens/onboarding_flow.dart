@@ -332,7 +332,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     await _run(() async {
       if (babyName.isNotEmpty) await store.setBabyName(babyName);
       if (_birthDate != null) await store.setBirthDate(_birthDate!);
-      await store.performSync?.call();
+      await SyncService(store).syncAfterRunning();
       await SyncService(store).saveMembershipRelationship(_relationship ?? 'Parent');
       await store.markOnboardingComplete();
       _openHome();

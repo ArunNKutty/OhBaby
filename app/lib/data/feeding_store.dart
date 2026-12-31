@@ -288,7 +288,7 @@ class FeedingStore extends ChangeNotifier {
     final queued = _outbox[stamped.id];
     if (op != null && queued != null) await _repo.setOutbox(stamped.id, queued);
     notifyListeners();
-    await _afterChange();
+    unawaited(_afterChange()); // Stored here: nobody waits for the backup.
   }
 
   Future<void> delete(String id) async {
@@ -296,7 +296,7 @@ class FeedingStore extends ChangeNotifier {
     await _repo.deleteEntry(id);
     await _queue(id, 'delete');
     notifyListeners();
-    await _afterChange();
+    unawaited(_afterChange());
   }
 
   /// Returns once the appointment is stored here; the backup follows by itself.

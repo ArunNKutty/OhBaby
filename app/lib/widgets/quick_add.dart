@@ -27,13 +27,30 @@ const _limit = 10;
 
 /// The row of quick-add buttons on Today, most used first. Each can be closed,
 /// and added back from the + at the end.
-class QuickAdd extends StatelessWidget {
+class QuickAdd extends StatefulWidget {
   const QuickAdd({super.key, required this.store, required this.onLog});
 
   final FeedingStore store;
 
   /// Saves an entry straight away. The text says what it was.
   final void Function(Entry entry, String what) onLog;
+
+  @override
+  State<QuickAdd> createState() => _QuickAddState();
+}
+
+class _QuickAddState extends State<QuickAdd> {
+  FeedingStore get store => widget.store;
+  DateTime? _tapped;
+
+  /// A double tap is one tap. The row re-sorts under the finger, so the second
+  /// one can land on another button: ignore every button for a moment.
+  void _once(VoidCallback tap) {
+    final at = store.now();
+    if (_tapped != null && at.difference(_tapped!).abs() < const Duration(seconds: 1)) return;
+    _tapped = at;
+    tap();
+  }
 
   /// Null when there is nothing to offer now: a second timer or sleep, or a
   /// bottle to repeat before the first one.
@@ -42,7 +59,7 @@ class QuickAdd extends StatelessWidget {
     void startTimer(EntryType type) => store.setLiveTimer(LiveTimer(type: type, start: store.now()));
     void log(EntryType type, String what, {int amountMl = 0, DiaperKind? diaper, String title = ''}) {
       final at = store.now();
-      onLog(Entry(id: store.newId(), type: type, start: at, end: at, amountMl: amountMl, diaper: diaper, title: title), what);
+      widget.onLog(Entry(id: store.newId(), type: type, start: at, end: at, amountMl: amountMl, diaper: diaper, title: title), what);
     }
 
     final QuickAction(:kind, :name, :last) = action;
@@ -159,7 +176,7 @@ class QuickAdd extends StatelessWidget {
             Padding(
               key: ValueKey(q.action.id),
               padding: const EdgeInsets.only(right: 8),
-              child: _QuickButton(q, onHide: () => store.setQuickAddHidden(q.action.id, true)),
+              child: _QuickButton(q, onTap: () => _once(q.onTap), onHide: () => store.setQuickAddHidden(q.action.id, true)),
             ),
           if (hidden.isNotEmpty)
             IconButton(
@@ -175,9 +192,10 @@ class QuickAdd extends StatelessWidget {
 }
 
 class _QuickButton extends StatelessWidget {
-  const _QuickButton(this.quick, {required this.onHide});
+  const _QuickButton(this.quick, {required this.onTap, required this.onHide});
 
   final _Quick quick;
+  final VoidCallback onTap;
   final VoidCallback onHide;
 
   @override
@@ -197,9 +215,9 @@ class _QuickButton extends StatelessWidget {
               button: true,
               label: label,
               excludeSemantics: true,
-              onTap: quick.onTap,
+              onTap: onTap,
               child: InkWell(
-                onTap: quick.onTap,
+                onTap: onTap,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
                   child: Row(

@@ -296,9 +296,11 @@ class SyncService {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _push(ApiClient api) async {
-    final pending = Map<String, String>.of(store.outbox);
-    for (final MapEntry(key: id, value: op) in pending.entries) {
-      if (op != 'delete' && !isEntryUpsert(op)) continue;
+    // [store.outbox] is a copy, so each op is read again at its turn: a delete
+    // or an edit made while an earlier one was sent replaces what was waiting.
+    for (final id in store.outbox.keys) {
+      final op = store.outbox[id];
+      if (op == null || (op != 'delete' && !isEntryUpsert(op))) continue;
       final path = '/v1/babies/${store.babyId}/entries/$id';
       try {
         if (op == 'delete') {
@@ -372,7 +374,9 @@ class SyncService {
   bool _refused(ApiException e) => e.status == 403 || e.status == 409;
 
   Future<void> _pushAppointments(ApiClient api) async {
-    for (final MapEntry(key: id, value: op) in Map.of(store.outbox).entries) {
+    for (final id in store.outbox.keys) {
+      final op = store.outbox[id];
+      if (op == null) continue;
       final path = '/v1/babies/${store.babyId}/appointments/$id';
       try {
       if (op.startsWith(deleteAppointmentOp)) {

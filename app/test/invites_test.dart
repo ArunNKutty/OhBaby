@@ -486,6 +486,38 @@ void main() {
     expect(store.outbox, isEmpty);
   });
 
+  for (final deleting in [true, false]) {
+    test('${deleting ? 'a delete' : 'an edit'} made while an earlier entry uploads is not lost', () async {
+      final store = await newStore();
+      final first = entry(EntryType.bottle, testNow, ml: 120);
+      final second = entry(EntryType.bottle, testNow.add(const Duration(minutes: 1)), ml: 90);
+      final sent = <String>[];
+      store.api = ApiClient(httpClient: MockClient((req) async {
+        if (req.url.path == '/v1/babies') return json({'babies': [{'id': store.babyId, 'name': 'Bea', 'role': 'owner'}]});
+        if (req.url.path.contains('/entries/')) {
+          final id = req.url.pathSegments.last;
+          sent.add('${req.method} ${id == first.id ? 'first' : 'second'} ${req.body}');
+          if (sent.length == 1) {
+            if (deleting) {
+              await store.delete(second.id);
+            } else {
+              await store.upsert(Entry(id: second.id, type: second.type, start: second.start, end: second.end, amountMl: 90, notes: 'Spat up'));
+            }
+          }
+          return json(const {});
+        }
+        if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
+        return json({'entries': [], 'sync_token': 1});
+      }));
+      await store.upsert(first);
+      await store.upsert(second);
+      await SyncService(store).syncNow();
+      expect(sent, hasLength(2));
+      expect(sent.last, deleting ? startsWith('DELETE second') : contains('Spat up'));
+      expect(store.outbox, isEmpty);
+    });
+  }
+
   test('losing access goes back to the account’s own baby', () async {
     final store = await newStore();
     final own = store.babyId;

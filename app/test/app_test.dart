@@ -790,6 +790,30 @@ void main() {
     expect(find.text('Date of birth'), findsOneWidget);
   });
 
+  testWidgets('Profile: log out waits for a backup that is running', (tester) async {
+    final store = await newStore();
+    store.performSync = () async {};
+    await pumpApp(tester, store);
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Log out'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Log out'));
+    await tester.pumpAndSettle();
+    store.setSyncing(true);
+    // The page animates while a backup runs, so it never settles until the end.
+    await tester.tap(find.text('Log out'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Log out').last);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1)); // the spinner fades in
+    expect(store.signedIn, isTrue);
+    expect(find.bySemanticsLabel('Please wait'), findsOneWidget);
+
+    store.setSyncing(false);
+    await tester.pumpAndSettle();
+    expect(store.signedIn, isFalse);
+  });
+
   testWidgets('Profile: log out goes back to login', (tester) async {
     final store = await newStore();
     store.api = ApiClient(

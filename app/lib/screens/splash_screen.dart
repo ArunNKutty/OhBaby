@@ -28,6 +28,7 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> {
   final _googleReturn = takeGoogleReturn();
   final _emailAction = takeEmailAction();
+  late final _resetting = _emailAction?.mode == 'resetPassword';
 
   @override
   void initState() {
@@ -50,9 +51,9 @@ class _SplashScreenState extends State<SplashScreen> {
       home = OnboardingFlow(
         store: store,
         kind: resolveOnboardingKind(store, signedIn: false),
-        initialStep: _googleReturn == null && !interestPending && _emailAction == null ? 0 : accountStep,
+        initialStep: _googleReturn == null && !interestPending && !_resetting ? 0 : accountStep,
         googleReturn: _googleReturn,
-        signIn: _emailAction != null,
+        signIn: _resetting,
       );
     } else if (needsOnboarding(store)) {
       home = OnboardingFlow(

@@ -129,21 +129,40 @@ void main() {
     expect(saves, 0);
   });
 
-  testWidgets('a verification link verifies the email and opens sign-in', (tester) async {
+  testWidgets('a verification link verifies the email and sends them back to where they signed up', (tester) async {
     final codes = <String>[];
     stubVerifyEmail = (code) async => codes.add(code);
     captureEmailAction(Uri.parse('https://app.test/?mode=verifyEmail&oobCode=v1'));
     await openApp(tester, await signedOut(tester));
 
     expect(codes, ['v1']);
-    expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.text('Email verified. You can sign in now.'), findsOneWidget);
+    // Not the sign-in form: an invite would be lost by signing in here.
+    expect(find.text('Get started'), findsOneWidget);
+    expect(find.text('Email verified. Go back to where you signed up to carry on.'), findsOneWidget);
   });
 
-  test('other links are not email actions', () {
-    for (final url in ['https://app.test/', 'https://app.test/?mode=resetPassword', 'https://app.test/?mode=other&oobCode=x']) {
+  testWidgets('someone still signed in is not told to sign in', (tester) async {
+    phoneSize(tester);
+    stubPasswordResetEmail = (_) async => 'parent@example.com';
+    stubSetNewPassword = (_, __) async {};
+    final store = await newStore();
+    store.api = ApiClient(httpClient: MockClient((_) async => http.Response(jsonEncode({'configured': true, 'web': {}}), 200)));
+    captureEmailAction(Uri.parse('https://app.test/?mode=resetPassword&oobCode=abc'));
+    await openApp(tester, store);
+    await tester.enterText(box('New password'), 'long enough');
+    await tester.enterText(box('Confirm new password'), 'long enough');
+    await tap(tester, 'Forgot Password');
+    expect(find.text('Password changed.'), findsOneWidget);
+  });
+
+  test('other links are not email actions, and other kinds of email go to Firebase', () {
+    for (final url in ['https://app.test/', 'https://app.test/?mode=resetPassword']) {
+      stubRedirect = null;
       captureEmailAction(Uri.parse(url));
-      expect(takeEmailAction(), isNull, reason: url);
+      expect((takeEmailAction(), stubRedirect), (null, null), reason: url);
     }
+    captureEmailAction(Uri.parse('https://app.test/?mode=recoverEmail&oobCode=x&apiKey=k'));
+    expect(takeEmailAction(), isNull);
+    expect(stubRedirect, '/__/auth/action?mode=recoverEmail&oobCode=x&apiKey=k');
   });
 }

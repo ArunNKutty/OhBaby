@@ -78,11 +78,14 @@ EmailAction? _emailAction;
 /// The code lets whoever holds it change the password, so it stays in memory
 /// only and leaves the address bar at once.
 void captureEmailAction([Uri? url]) {
-  final query = (url ?? Uri.base).queryParameters;
-  final mode = query['mode'], code = query['oobCode'];
-  if ((mode != 'resetPassword' && mode != 'verifyEmail') || code == null || code.isEmpty) return;
+  final link = url ?? Uri.base;
+  final mode = link.queryParameters['mode'], code = link.queryParameters['oobCode'];
+  if (mode == null || code == null || code.isEmpty) return;
+  // The console has one address for every kind of email, so anything else, such
+  // as undoing an email change, goes on to Firebase's own page.
+  if (mode != 'resetPassword' && mode != 'verifyEmail') return redirectBrowser('/__/auth/action?${link.query}');
   replaceBrowserUrl('/');
-  _emailAction = (mode: mode!, code: code);
+  _emailAction = (mode: mode, code: code);
 }
 
 EmailAction? takeEmailAction() {

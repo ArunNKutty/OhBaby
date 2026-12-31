@@ -23,11 +23,12 @@ Future<FirebaseWebConfig> _web(FeedingStore store) async {
 /// The link in the "verify your email" message, which opens the app once the
 /// email links point here.
 Future<void> confirmEmailLink(FeedingStore store, ScaffoldMessengerState messenger, String code) async {
-  var message = 'Email verified. You can sign in now.';
+  // Sent back rather than asked to sign in here: an invite lives in that tab.
+  var message = store.signedIn ? 'Email verified.' : 'Email verified. Go back to where you signed up to carry on.';
   try {
     await verifyEmailAddress(await _web(store), code);
   } on ApiException catch (e) {
-    message = '${e.message} Try signing in.';
+    message = store.signedIn ? e.message : '${e.message} Try signing in.';
   } catch (_) {
     message = 'Could not verify your email. Open the link again in a moment.';
   }
@@ -141,7 +142,9 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
     super.dispose();
   }
 
-  static const _askAgain = 'Go back and tap “Forgot password?” for a new one.';
+  String get _askAgain => widget.store.signedIn
+      ? 'You can ask for a new one from the sign-in screen.'
+      : 'Go back and tap “Forgot password?” for a new one.';
 
   Future<void> _check() async {
     setState(() {
@@ -190,8 +193,9 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
       return;
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Password changed. Sign in with your new password.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(widget.store.signedIn ? 'Password changed.' : 'Password changed. Sign in with your new password.'),
+    ));
     Navigator.pop(context);
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/screens/profile_screen.dart';
@@ -16,9 +17,11 @@ void main() {
     final store = await newStore();
     var serverDeletes = 0;
     var serverStatus = 500;
+    var answer = Completer<void>();
     store.api = ApiClient(httpClient: MockClient((req) async {
       if (req.method == 'DELETE' && req.url.path == '/v1/me') {
         serverDeletes++;
+        await answer.future;
         return http.Response('', serverStatus);
       }
       return http.Response(jsonEncode({'configured': true, 'web': {}, 'invites': []}), 200);
@@ -33,6 +36,7 @@ void main() {
           deleteLogin: (_, email) async {
             expect(email, store.userEmail);
             logins++;
+            await answer.future;
             if (loginError != null) throw loginError;
           },
         ),
@@ -41,12 +45,17 @@ void main() {
     await tester.pumpAndSettle();
 
     Future<void> delete() async {
+      answer = Completer<void>();
       await tester.scrollUntilVisible(find.text('Delete account'), 200, scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(find.text('Delete account'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete account'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.bySemanticsLabel('Please wait'), findsOneWidget);
+      answer.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.bySemanticsLabel('Please wait'), findsNothing, reason: 'the spinner goes when the server has answered');

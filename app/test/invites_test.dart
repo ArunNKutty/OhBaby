@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baby_feed_tracker/auth/session_recovery.dart';
@@ -164,10 +165,12 @@ void main() {
     phoneSize(tester);
     final store = await newStore();
     var claims = 0;
+    final answer = Completer<void>();
     store.api = ApiClient(httpClient: MockClient((req) async {
       if (req.url.path == '/v1/invites/accept') {
         expect(jsonDecode(req.body), {'code': code});
         claims++;
+        await answer.future;
         return json(teamBaby(canEdit: false));
       }
       if (req.url.path == '/v1/babies') return json({'babies': [if (claims > 0) teamBaby(canEdit: false), ownBaby(store.babyId)]});
@@ -195,7 +198,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(claims, 0);
     await strippedLink();
-    await joinAs(tester, 'Nanny');
+    await tester.tap(find.text('Join'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nanny'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1)); // the spinner fades in
+    expect(find.bySemanticsLabel('Please wait'), findsOneWidget);
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Please wait'), findsNothing);
     expect(claims, 1);
     expect(find.text('Bea'), findsOneWidget);
     expect(find.textContaining('View only'), findsOneWidget);
@@ -361,8 +374,10 @@ void main() {
     phoneSize(tester);
     final store = await newStore();
     String? removed;
+    final answer = Completer<void>();
     store.api = ApiClient(httpClient: MockClient((req) async {
       if (req.method == 'DELETE') {
+        await answer.future;
         removed = req.url.path;
         return json({'removed': true});
       }
@@ -377,7 +392,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(removed, isNull);
     await tester.tap(find.text('Remove access'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1)); // the spinner fades in
+    expect(find.bySemanticsLabel('Please wait'), findsOneWidget);
+    answer.complete();
     await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Please wait'), findsNothing);
     expect(removed, '/v1/babies/${store.babyId}/invites/invite-1');
     expect(find.text('Nisha'), findsNothing);
   });
@@ -501,7 +521,7 @@ void main() {
             if (deleting) {
               await store.delete(second.id);
             } else {
-              await store.upsert(Entry(id: second.id, type: second.type, start: second.start, end: second.end, amountMl: 90, notes: 'Spat up'));
+              await store.upsert(Entry(id: second.id, type: second.type, start: second.start, end: second.end, amountMl: 100, notes: 'Spat up'));
             }
           }
           return json(const {});
@@ -511,12 +531,45 @@ void main() {
       }));
       await store.upsert(first);
       await store.upsert(second);
+      if (!deleting) {
+        // The server has both already, so only the changed fields are sent.
+        for (final e in [first, second]) {
+          await store.ackOutbox(e.id);
+          await store.upsert(Entry(id: e.id, type: e.type, start: e.start, end: e.end, amountMl: e.amountMl, notes: 'Spat up'));
+        }
+      }
       await SyncService(store).syncNow();
       expect(sent, hasLength(2));
-      expect(sent.last, deleting ? startsWith('DELETE second') : contains('Spat up'));
+      expect(sent.last, deleting ? startsWith('DELETE second') : matches(RegExp(r'"fields":\[[^\]]*amount_ml')));
       expect(store.outbox, isEmpty);
     });
   }
+
+  test('an appointment edit made while an earlier one uploads sends every changed field', () async {
+    final store = await newStore();
+    Appointment visit(String id, {String title = 'Check-up', String place = ''}) =>
+        Appointment(id: id, kind: AppointmentKind.values.first, title: title, place: place, start: testNow, updatedAt: testNow);
+    final sent = <Map<String, dynamic>>[];
+    store.api = ApiClient(httpClient: MockClient((req) async {
+      if (req.url.path == '/v1/babies') return json({'babies': [{'id': store.babyId, 'name': 'Bea', 'role': 'owner'}]});
+      if (req.method == 'PUT' && req.url.path.contains('/appointments/')) {
+        sent.add(jsonDecode(req.body) as Map<String, dynamic>);
+        if (sent.length == 1) await store.saveAppointment(visit('second', title: 'Vaccines', place: 'Clinic'));
+        return json({...sent.last}..remove('fields'));
+      }
+      if (req.url.path.endsWith('/appointments')) return json({'appointments': [], 'sync_token': 1});
+      return json({'entries': [], 'sync_token': 1});
+    }));
+    for (final id in ['first', 'second']) {
+      await store.saveAppointment(visit(id));
+      await store.ackOutbox(id);
+      await store.saveAppointment(visit(id, title: 'Vaccines'));
+    }
+    await SyncService(store).syncNow();
+    expect(sent, hasLength(2));
+    expect(sent.last['fields'], containsAll(['title', 'place']));
+    expect(store.outbox, isEmpty);
+  });
 
   test('losing access goes back to the account’s own baby', () async {
     final store = await newStore();
